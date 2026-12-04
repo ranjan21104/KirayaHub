@@ -3537,3 +3537,2367 @@ state.profileZoomPhoto
 </div>`;
 }
 // ==================== END OF PART 1 — PASTE PART 2 DIRECTLY BELOW ====================
+function renderTabRenterHistory(property, flat) {
+const flatHistory = state.workspace.renterHistory.filter((r) => r.flatId === flat.id);
+const merged = flatHistory.some((r) => r.renterId === flat.renterId)
+? flatHistory
+: [
+{
+id: `live_${flat.id}`,
+renterId: flat.renterId || `RNT-${flat.flatName}`,
+uniqueId: flat.uniqueId || flat.renterId,
+propertyId: property.id,
+flatId: flat.id,
+flatName: flat.flatName,
+propertyName: property.name,
+renterName: flat.renterName || "Current Tenant",
+status: flat.renterStatus,
+mobileNumber: flat.mobileNumber,
+altMobileNumber: flat.altMobileNumber,
+aadhaarNumber: flat.aadhaarNumber,
+address: flat.address,
+joinDate: flat.joinDate,
+endDate: flat.endDate,
+rentPaymentMode: flat.rentPaymentMode,
+totalFamilyMembers: flat.totalFamilyMembers,
+renterPhotoUrl: flat.renterPhotoUrl,
+aadhaarFrontUrl: flat.aadhaarFrontUrl,
+aadhaarBackUrl: flat.aadhaarBackUrl,
+rentAmount: flat.rentAmount,
+electricityMeterNumber: flat.electricityMeterNumber,
+pngMeterNumber: flat.pngMeterNumber,
+waterMeterNumber: flat.waterMeterNumber,
+},
+...flatHistory,
+];
+const q = state.rhSearch.trim().toLowerCase();
+const filtered = merged.filter((p) =>
+!q
+? true
+: String(p.renterName || "").toLowerCase().includes(q) ||
+String(p.mobileNumber || "").toLowerCase().includes(q) ||
+String(p.aadhaarNumber || "").toLowerCase().includes(q) ||
+String(p.renterId || "").toLowerCase().includes(q)
+);
+const viewing = state.rhViewingProfile;
+const viewingSummary = viewing ? buildRenterFinancialSummary(viewing.renterId, state.workspace.bills) : null;
+return `
+<div class="space-y-4" data-testid="tab-renter-history">
+<div class="rounded-2xl border border-white/20 bg-slate-950/65 backdrop-blur-xl p-4 flex flex-wrap items-center justify-between gap-3">
+<div class="relative flex-1 min-w-[240px]">
+${iconHtml("search", "pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400")}
+<input id="kh-rh-search" type="text" value="${esc(state.rhSearch)}" placeholder="Search active or left tenant name" class="w-full h-10 rounded-xl border border-white/20 bg-slate-900/80 pl-10 pr-4 text-sm text-white placeholder:text-slate-400 outline-none focus:border-[#007BFF]" />
+</div>
+<span class="text-xs font-mono text-slate-300">Showing ${filtered.length} tenant(s)</span>
+</div>
+<div class="space-y-4">
+${
+filtered
+.map((prof) => {
+const summary = buildRenterFinancialSummary(prof.renterId, state.workspace.bills);
+const expanded = state.rhExpandedId === prof.id;
+const isActive = prof.status === "Active";
+return `
+<div class="rounded-2xl border border-white/20 bg-slate-950/65 backdrop-blur-xl p-5 space-y-4">
+<div class="flex flex-wrap items-start justify-between gap-3">
+<div class="space-y-1">
+<div class="flex flex-wrap items-center gap-2">
+<h3 class="text-lg font-extrabold text-white">${esc(prof.renterName)}</h3>
+<span class="rounded-lg px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider ${isActive ? "bg-emerald-500/25 text-emerald-200 border border-emerald-400/40" : "bg-slate-600/40 text-slate-200 border border-white/20"}">${isActive ? "Active Tenant" : "Left"}</span>
+<span class="text-xs font-mono text-sky-300">Unique ID: ${esc(prof.uniqueId || prof.renterId)}</span>
+</div>
+<div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-300 font-mono">
+<span>Mobile: ${esc(prof.mobileNumber || "—")}</span>
+<span>Aadhaar: ${esc(prof.aadhaarNumber || "—")}</span>
+<span>Stay: ${esc(prof.joinDate || "—")} to ${isActive ? "Present" : esc(prof.endDate || "Vacated")}</span>
+</div>
+</div>
+<div class="flex items-center gap-2">
+<button type="button" data-rh-view="${esc(prof.id)}" class="inline-flex items-center gap-1.5 rounded-xl bg-[#007BFF] hover:bg-blue-500 px-3.5 py-2 text-xs font-bold text-white cursor-pointer transition">${iconHtml("eye", "h-3.5 w-3.5")}<span>View Profile</span></button>
+${isActive ? `<button type="button" data-flat-tab="profile" class="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 hover:bg-white/20 px-3.5 py-2 text-xs font-bold text-white cursor-pointer transition">${iconHtml("pencil", "h-3.5 w-3.5")}<span>Edit Profile</span></button>` : ""}
+</div>
+</div>
+<div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5 font-mono tabular-nums">
+<div class="rounded-xl border border-white/15 bg-white/5 p-3"><div class="font-sans text-[10px] font-bold uppercase tracking-wider text-slate-400">TOTAL BILLED</div><div class="mt-1 text-base font-bold text-white">₹${formatINR(summary.totalBilled)}</div></div>
+<div class="rounded-xl border border-emerald-400/25 bg-emerald-500/10 p-3"><div class="font-sans text-[10px] font-bold uppercase tracking-wider text-emerald-300">TOTAL PAID</div><div class="mt-1 text-base font-bold text-emerald-200">₹${formatINR(summary.totalPaid)}</div></div>
+<div class="rounded-xl border border-white/15 bg-white/5 p-3"><div class="font-sans text-[10px] font-bold uppercase tracking-wider text-slate-400">TOTAL RENT</div><div class="mt-1 text-base font-bold text-white">₹${formatINR(summary.totalRent)}</div></div>
+<div class="rounded-xl border border-white/15 bg-white/5 p-3"><div class="font-sans text-[10px] font-bold uppercase tracking-wider text-slate-400">TOTAL UTILITY</div><div class="mt-1 text-base font-bold text-amber-200">₹${formatINR(summary.totalUtility)}</div></div>
+<div class="rounded-xl border p-3 ${summary.balance > 0 ? "border-rose-400/35 bg-rose-500/15" : "border-emerald-400/35 bg-emerald-500/15"}"><div class="font-sans text-[10px] font-bold uppercase tracking-wider text-slate-200">BALANCE STATUS</div><div class="mt-1 text-sm font-bold ${summary.balance > 0 ? "text-rose-200" : "text-emerald-200"}">${summary.balance > 0 ? `Due ₹${formatINR(summary.balance)}` : "Fully Paid (₹0)"}</div></div>
+</div>
+<div class="rounded-xl border border-white/15 bg-slate-900/60 overflow-hidden">
+<button type="button" data-rh-expand="${esc(prof.id)}" class="w-full flex items-center justify-between px-4 py-2.5 text-xs font-bold text-sky-200 hover:bg-white/5 cursor-pointer transition">
+<span>Monthly Bills &amp; Invoices (${summary.bills.length}) - Click to View</span>
+${iconHtml(expanded ? "chevron-up" : "chevron-down", "h-4 w-4")}
+</button>
+${
+expanded
+? `<div class="divide-y divide-white/10 border-t border-white/10">
+${
+summary.bills
+.map(
+(b) => `
+<div class="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs">
+<div class="space-y-0.5">
+<div class="font-bold text-white">${esc(b.billingMonth)}</div>
+<div class="font-mono text-slate-300">Billed ₹${formatINR(b.grandTotalBilled)} · Paid ₹${formatINR(b.totalAmountPaid)}</div>
+</div>
+<div class="flex items-center gap-2">
+<span class="rounded-lg px-2 py-0.5 text-[11px] font-bold ${b.closingBalance > 0 ? "bg-rose-500/25 text-rose-200" : "bg-emerald-500/25 text-emerald-200"}">${b.closingBalance > 0 ? `Due ₹${formatINR(b.closingBalance)}` : "Fully Paid"}</span>
+<button type="button" data-open-receipt="${esc(b.id)}" class="inline-flex items-center gap-1 rounded-lg bg-sky-600 hover:bg-sky-500 px-2.5 py-1 text-[11px] font-bold text-white cursor-pointer">${iconHtml("receipt", "h-3 w-3")}<span>Receipt</span></button>
+</div>
+</div>`
+)
+.join("") || `<p class="px-4 py-3 text-xs text-slate-400">No invoices found for this tenant.</p>`
+}
+</div>`
+: ""
+}
+</div>
+</div>`;
+})
+.join("") || `<div class="rounded-2xl border border-white/15 bg-slate-950/65 p-8 text-center text-sm text-slate-300">No active or left tenants matched your search.</div>`
+}
+</div>
+${
+viewing && viewingSummary
+? `<div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 backdrop-blur-md p-4 overflow-y-auto" role="dialog" aria-modal="true">
+<div class="w-full max-w-4xl rounded-3xl border border-white/20 bg-slate-900 text-white shadow-2xl overflow-hidden my-auto">
+<div class="flex items-center justify-between border-b border-white/15 bg-slate-950/80 px-6 py-4">
+<div class="flex items-center gap-2.5">${iconHtml("user-check", "h-5 w-5 text-sky-400")}<div><h3 class="text-lg font-extrabold">${esc(viewing.renterName)}</h3><p class="text-xs text-slate-300">${esc(viewing.propertyName)} — ${esc(viewing.flatName)} · Unique ID: ${esc(viewing.uniqueId || viewing.renterId)} (${esc(viewing.status)})</p></div></div>
+<button type="button" data-action="close-rh-view" class="h-9 w-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer">${iconHtml("x", "h-4.5 w-4.5")}</button>
+</div>
+<div class="p-6 max-h-[78vh] overflow-y-auto space-y-5">
+<div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+<div class="rounded-2xl border border-white/15 bg-white/5 p-4 space-y-1.5">
+<div class="font-bold text-sky-300 uppercase tracking-wider mb-2">Personal Details</div>
+<div>Mobile: <span class="font-mono text-white">${esc(viewing.mobileNumber)}</span></div>
+<div>Alt Mobile: <span class="font-mono text-white">${esc(viewing.altMobileNumber || "—")}</span></div>
+<div>Aadhaar: <span class="font-mono text-white">${esc(viewing.aadhaarNumber)}</span></div>
+<div>Address: <span class="text-slate-200">${esc(viewing.address)}</span></div>
+<div>Family Members: <span class="font-mono text-white">${viewing.totalFamilyMembers || 1}</span></div>
+<div>Payment Mode: <span class="text-white">${esc(viewing.rentPaymentMode)}</span></div>
+</div>
+<div class="rounded-2xl border border-white/15 bg-white/5 p-4 space-y-1.5">
+<div class="font-bold text-amber-300 uppercase tracking-wider mb-2">Flat &amp; Utility Meters</div>
+<div>Monthly Rent: <span class="font-mono text-white">₹${formatINR(viewing.rentAmount)}</span></div>
+<div>Electricity Meter: <span class="font-mono text-white">${esc(viewing.electricityMeterNumber)}</span></div>
+<div>PNG Gas Meter: <span class="font-mono text-white">${esc(viewing.pngMeterNumber)}</span></div>
+<div>Water Meter: <span class="font-mono text-white">${esc(viewing.waterMeterNumber)}</span></div>
+<div>Join Date: <span class="font-mono text-white">${esc(viewing.joinDate)}</span></div>
+<div>End Date: <span class="font-mono text-white">${esc(viewing.endDate || "Active")}</span></div>
+</div>
+</div>
+<div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+${[
+{ label: "1. Renter Profile Photo", url: viewing.renterPhotoUrl },
+{ label: "2. Aadhaar Front", url: viewing.aadhaarFrontUrl },
+{ label: "3. Aadhaar Back", url: viewing.aadhaarBackUrl },
+]
+.map(
+(doc) => `
+<div class="rounded-2xl border border-white/15 bg-white/5 p-3 space-y-2">
+<div class="text-xs font-bold text-slate-200">${doc.label}</div>
+${
+doc.url
+? `<button type="button" data-zoom-url="${esc(doc.url)}" data-zoom-title="${esc(doc.label)}" class="relative w-full h-32 rounded-xl overflow-hidden border border-white/20 group cursor-pointer"><img src="${esc(doc.url)}" alt="${doc.label}" class="w-full h-full object-cover" /><span class="absolute inset-0 bg-slate-950/50 opacity-0 group-hover:opacity-100 flex items-center justify-center transition">${iconHtml("zoom-in", "h-5 w-5 text-white")}</span></button>`
+: `<div class="h-32 rounded-xl border border-dashed border-white/20 bg-slate-950/50 flex items-center justify-center text-xs text-slate-400">Not Uploaded Yet</div>`
+}
+</div>`
+)
+.join("")}
+</div>
+</div>
+</div>
+</div>`
+: ""
+}
+</div>`;
+}
+function renderTabGraph(flatBills) {
+const sorted = [...flatBills].sort((a, b) =>
+String(a.billingMonthKey).localeCompare(String(b.billingMonthKey))
+);
+if (sorted.length === 0) {
+return `<div class="rounded-2xl border border-white/20 bg-slate-950/65 backdrop-blur-xl p-10 text-center text-slate-300" data-testid="tab-graph">No billing records yet to render interactive analytics.</div>`;
+}
+const selected = sorted.find((b) => b.id === state.graphSelectedId) || sorted[sorted.length - 1];
+const maxVal = Math.max(
+1000,
+...sorted.map((b) =>
+state.graphMode === "units"
+? Math.max(b.electricity?.units || 0, b.pngGas?.units || 0, b.water?.units || 0, 10)
+: Math.max(b.grandTotalBilled || 0, b.totalAmountPaid || 0)
+)
+);
+const chartHeight = 250;
+const chartWidth = Math.max(560, sorted.length * 140);
+const padLeft = 58;
+const padBottom = 42;
+const padTop = 24;
+const plotHeight = chartHeight - padTop - padBottom;
+const colWidth = (chartWidth - padLeft - 24) / sorted.length;
+const barsSvg = sorted
+.map((b, idx) => {
+const xBase = padLeft + idx * colWidth + colWidth * 0.14;
+const groupW = colWidth * 0.72;
+const isSel = selected?.id === b.id;
+const shortMonth = String(b.billingMonth || "").replace(" 20", " '");
+let inner = "";
+if (state.graphMode === "breakdown") {
+const items = [
+{ val: b.baseRent || 0, color: "#007BFF" },
+{ val: b.electricity?.charge || 0, color: "#FFC107" },
+{ val: b.pngGas?.charge || 0, color: "#fb923c" },
+{ val: b.water?.charge || 0, color: "#38bdf8" },
+];
+const bw = Math.max(10, groupW / 4 - 4);
+inner = items
+.map((it, i) => {
+const h = Math.max(2, (it.val / maxVal) * plotHeight);
+const y = padTop + plotHeight - h;
+return `<rect x="${xBase + i * (bw + 4)}" y="${y}" width="${bw}" height="${h}" rx="4" fill="${it.color}" opacity="${isSel ? 1 : 0.82}" />`;
+})
+.join("");
+} else if (state.graphMode === "collection") {
+const bw = Math.max(18, groupW / 2 - 6);
+const h1 = Math.max(2, ((b.grandTotalBilled || 0) / maxVal) * plotHeight);
+const h2 = Math.max(2, ((b.totalAmountPaid || 0) / maxVal) * plotHeight);
+inner = `
+<rect x="${xBase}" y="${padTop + plotHeight - h1}" width="${bw}" height="${h1}" rx="5" fill="#007BFF" />
+<rect x="${xBase + bw + 6}" y="${padTop + plotHeight - h2}" width="${bw}" height="${h2}" rx="5" fill="#10b981" />`;
+} else {
+const items = [
+{ val: b.electricity?.units || 0, color: "#FFC107" },
+{ val: b.pngGas?.units || 0, color: "#fb923c" },
+{ val: b.water?.units || 0, color: "#38bdf8" },
+];
+const bw = Math.max(14, groupW / 3 - 5);
+inner = items
+.map((it, i) => {
+const h = Math.max(2, (it.val / maxVal) * plotHeight);
+const y = padTop + plotHeight - h;
+return `<rect x="${xBase + i * (bw + 5)}" y="${y}" width="${bw}" height="${h}" rx="4" fill="${it.color}" />`;
+})
+.join("");
+}
+return `
+<g data-graph-bill="${esc(b.id)}" style="cursor:pointer">
+${isSel ? `<rect x="${xBase - 6}" y="${padTop}" width="${groupW + 12}" height="${plotHeight}" rx="10" fill="rgba(56,189,248,0.08)" />` : ""}
+${inner}
+<text x="${xBase + groupW / 2}" y="${chartHeight - 14}" text-anchor="middle" fill="${isSel ? "#ffffff" : "#cbd5e1"}" font-size="11" font-weight="${isSel ? 700 : 500}">${esc(shortMonth)}</text>
+</g>`;
+})
+.join("");
+return `
+<div class="rounded-2xl border border-white/20 bg-slate-950/65 backdrop-blur-xl p-5 space-y-5" data-testid="tab-graph">
+<div class="flex flex-wrap items-center justify-between gap-3">
+<div>
+<h3 class="text-base font-bold text-white flex items-center gap-2">${iconHtml("bar-chart-3", "h-4.5 w-4.5 text-sky-400")}<span>Interactive Monthly Rent &amp; Utility Analytics</span></h3>
+<p class="text-xs text-slate-300 mt-0.5">Click any month column to inspect detailed financial &amp; meter breakdown.</p>
+</div>
+<div class="flex items-center gap-1.5 rounded-xl border border-white/15 bg-slate-900/80 p-1 text-xs">
+${[
+["breakdown", "Rent + Utilities (₹)"],
+["collection", "Billed vs Paid (₹)"],
+["units", "Meter Units"],
+]
+.map(
+([k, lbl]) => `<button type="button" data-graph-mode="${k}" class="rounded-lg px-3 py-1.5 font-semibold transition cursor-pointer ${state.graphMode === k ? "bg-[#007BFF] text-white" : "text-slate-300 hover:text-white"}">${lbl}</button>`
+)
+.join("")}
+</div>
+</div>
+<div class="overflow-x-auto">
+<svg width="${chartWidth}" height="${chartHeight}" viewBox="0 0 ${chartWidth} ${chartHeight}" class="w-full min-w-[540px]" role="img" aria-label="Monthly billing comparison chart">
+${[0, 0.25, 0.5, 0.75, 1]
+.map((ratio) => {
+const y = padTop + plotHeight * (1 - ratio);
+const val = Math.round(maxVal * ratio);
+return `
+<g>
+<line x1="${padLeft}" y1="${y}" x2="${chartWidth - 16}" y2="${y}" stroke="rgba(255,255,255,0.12)" stroke-dasharray="4 4" />
+<text x="${padLeft - 8}" y="${y + 4}" text-anchor="end" fill="#94a3b8" font-size="10" font-family="JetBrains Mono, monospace">${state.graphMode === "units" ? val : `₹${formatINR(val)}`}</text>
+</g>`;
+})
+.join("")}
+${barsSvg}
+</svg>
+</div>
+<div class="rounded-2xl border border-white/15 bg-white/5 p-4 flex flex-wrap items-center justify-between gap-4 text-xs">
+<div>
+<div class="text-slate-400 uppercase tracking-wider text-[10px] font-bold">Selected Month Snapshot</div>
+<div class="text-sm font-extrabold text-white mt-0.5">${esc(selected.billingMonth)} — ${esc(selected.renterName)}</div>
+</div>
+<div class="flex flex-wrap items-center gap-4 font-mono tabular-nums">
+<div><span class="text-sky-300">Rent:</span> ₹${formatINR(selected.baseRent)}</div>
+<div><span class="text-amber-300">Elec:</span> ${selected.electricity?.units || 0}u (₹${formatINR(selected.electricity?.charge)})</div>
+<div><span class="text-orange-300">Gas:</span> ${selected.pngGas?.units || 0}u (₹${formatINR(selected.pngGas?.charge)})</div>
+<div><span class="text-cyan-300">Water:</span> ${selected.water?.units || 0}u (₹${formatINR(selected.water?.charge)})</div>
+<div class="font-bold text-emerald-300">Paid: ₹${formatINR(selected.totalAmountPaid)}</div>
+</div>
+</div>
+</div>`;
+}
+function renderHeaderModals() {
+const m = state.headerModal;
+if (!m) return "";
+const properties = sortPropertiesByName(state.workspace.properties);
+const flats = state.workspace.flats;
+const expenses = state.workspace.expenses;
+const messages = state.workspace.messages;
+const notifications = state.workspace.notifications;
+const adminAccount = state.users.find(
+(u) => u.username.toLowerCase() === String(state.session?.username || "").toLowerCase()
+);
+let body = "";
+if (m === "messages") {
+body = `
+<div class="w-full max-w-xl rounded-3xl border border-white/20 bg-slate-900/95 text-white shadow-2xl overflow-hidden my-auto">
+<div class="flex items-center justify-between border-b border-white/15 bg-slate-950/80 px-5 py-4">
+<div class="flex items-center gap-2 font-bold">${iconHtml("message-square", "h-4.5 w-4.5 text-sky-400")}<span>Renter Messages &amp; Chat</span></div>
+<div class="flex items-center gap-2">
+<button type="button" data-action="mark-messages-read" class="text-xs text-sky-300 hover:text-sky-200 font-semibold cursor-pointer">Mark all read</button>
+<button type="button" data-action="close-header-modal" class="h-8 w-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer">${iconHtml("x", "h-4 w-4")}</button>
+</div>
+</div>
+<div class="p-5 space-y-3 max-h-[55vh] overflow-y-auto">
+${
+messages
+.map(
+(msg) => `
+<div class="rounded-2xl border p-3.5 text-xs space-y-1 ${msg.sender === "admin" ? "border-sky-400/35 bg-sky-500/15 ml-8" : "border-white/15 bg-white/5 mr-8"}">
+<div class="flex items-center justify-between text-[11px] text-slate-300">
+<span class="font-bold text-white">${msg.sender === "admin" ? "You (Admin)" : esc(msg.renterName)} · ${esc(msg.flatLabel)}</span>
+<span>${esc(msg.timestamp)}</span>
+</div>
+<p class="text-slate-100 leading-relaxed">${esc(msg.text)}</p>
+</div>`
+)
+.join("") || `<p class="text-center text-xs text-slate-400 py-6">No renter messages yet.</p>`
+}
+</div>
+<form id="kh-msg-form" class="border-t border-white/15 bg-slate-950/75 p-4 space-y-2.5">
+<select id="kh-msg-flat" class="w-full h-9 rounded-xl border border-white/20 bg-slate-900 px-3 text-xs text-white">
+${flats.map((f) => `<option value="${esc(f.id)}">${esc(f.flatName)} — ${esc(f.renterName || "Vacant")}</option>`).join("")}
+</select>
+<div class="flex gap-2">
+<input id="kh-msg-text" type="text" placeholder="Type reply or rent reminder..." class="flex-1 h-10 rounded-xl border border-white/20 bg-slate-900 px-3 text-sm text-white outline-none focus:border-[#007BFF]" />
+<button type="submit" class="h-10 px-4 rounded-xl bg-[#007BFF] hover:bg-blue-500 text-xs font-bold text-white inline-flex items-center gap-1.5 cursor-pointer">${iconHtml("send", "h-3.5 w-3.5")}<span>Send</span></button>
+</div>
+</form>
+</div>`;
+} else if (m === "expenses") {
+const today = new Date().toISOString().slice(0, 10);
+body = `
+<div class="w-full max-w-2xl rounded-3xl border border-white/20 bg-slate-900/95 text-white shadow-2xl overflow-hidden my-auto">
+<div class="flex items-center justify-between border-b border-white/15 bg-slate-950/80 px-5 py-4">
+<div class="flex items-center gap-2 font-bold">${iconHtml("indian-rupee", "h-4.5 w-4.5 text-emerald-400")}<span>Building Expenses &amp; Finance (Apps Script)</span></div>
+<button type="button" data-action="close-header-modal" class="h-8 w-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer">${iconHtml("x", "h-4 w-4")}</button>
+</div>
+<div class="p-5 space-y-4 max-h-[75vh] overflow-y-auto">
+<form id="kh-expense-form" class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 rounded-2xl border border-white/15 bg-white/5 p-4 text-xs">
+<select id="kh-exp-prop" class="h-9 rounded-lg border border-white/20 bg-slate-950 px-2.5 text-white">${properties.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select>
+<select id="kh-exp-cat" class="h-9 rounded-lg border border-white/20 bg-slate-950 px-2.5 text-white"><option value="Maintenance">Maintenance</option><option value="Repairs">Repairs</option><option value="Utility Bill">Utility Bill</option><option value="Staff Salary">Staff Salary</option><option value="Tax & Legal">Tax &amp; Legal</option><option value="Other">Other</option></select>
+<select id="kh-exp-mode" class="h-9 rounded-lg border border-white/20 bg-slate-950 px-2.5 text-white"><option value="UPI">UPI</option><option value="Cash">Cash</option><option value="Bank">Bank</option></select>
+<input id="kh-exp-title" type="text" required placeholder="Expense Title *" class="sm:col-span-2 h-9 rounded-lg border border-white/20 bg-slate-950 px-3 text-white" />
+<input id="kh-exp-amount" type="number" required min="1" placeholder="Amount (₹) *" class="h-9 rounded-lg border border-white/20 bg-slate-950 px-3 font-mono text-white" />
+<input id="kh-exp-date" type="date" value="${today}" class="h-9 rounded-lg border border-white/20 bg-slate-950 px-3 font-mono text-white" />
+<button type="submit" class="sm:col-span-2 h-9 rounded-xl bg-emerald-600 hover:bg-emerald-500 font-bold text-white inline-flex items-center justify-center gap-1.5 cursor-pointer">${iconHtml("plus", "h-4 w-4")}<span>Log Expense (Updates Live P&amp;L)</span></button>
+</form>
+<div class="divide-y divide-white/10 rounded-2xl border border-white/15 bg-slate-950/70 overflow-hidden">
+${
+expenses
+.map(
+(exp) => `
+<div class="flex items-center justify-between gap-3 px-4 py-3 text-xs">
+<div><div class="font-bold text-white">${esc(exp.title)}</div><div class="text-slate-400">${esc(exp.propertyName)} · ${esc(exp.category)} · ${esc(exp.date)} (${esc(exp.mode)})</div></div>
+<div class="flex items-center gap-3"><span class="font-mono font-bold text-rose-300">-₹${formatINR(exp.amount)}</span><button type="button" data-delete-expense="${esc(exp.id)}" class="p-1.5 rounded-lg text-rose-300 hover:bg-rose-500/20 cursor-pointer">${iconHtml("trash-2", "h-3.5 w-3.5")}</button></div>
+</div>`
+)
+.join("") || `<p class="p-6 text-center text-xs text-slate-400">No expenses logged yet.</p>`
+}
+</div>
+</div>
+</div>`;
+} else if (m === "notifications") {
+body = `
+<div class="w-full max-w-lg rounded-3xl border border-white/20 bg-slate-900/95 text-white shadow-2xl overflow-hidden my-auto">
+<div class="flex items-center justify-between border-b border-white/15 bg-slate-950/80 px-5 py-4">
+<div class="flex items-center gap-2 font-bold">${iconHtml("bell", "h-4.5 w-4.5 text-amber-400")}<span>Portfolio Alerts &amp; Notifications</span></div>
+<div class="flex items-center gap-2">
+<button type="button" data-action="mark-notifs-read" class="inline-flex items-center gap-1 text-xs text-amber-300 hover:text-amber-200 font-semibold cursor-pointer">${iconHtml("check-check", "h-3.5 w-3.5")}<span>Mark read</span></button>
+<button type="button" data-action="close-header-modal" class="h-8 w-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer">${iconHtml("x", "h-4 w-4")}</button>
+</div>
+</div>
+<div class="p-5 space-y-2.5 max-h-[65vh] overflow-y-auto">
+${
+notifications
+.map(
+(n) => `
+<div class="rounded-2xl border p-3.5 text-xs space-y-1 ${n.read ? "border-white/10 bg-white/5 text-slate-300" : "border-amber-400/35 bg-amber-500/10 text-white"}">
+<div class="flex items-center justify-between gap-2"><span class="font-bold">${esc(n.title)}</span><span class="text-[10px] text-slate-400">${esc(n.timeLabel)}</span></div>
+<p class="text-slate-300">${esc(n.detail)}</p>
+</div>`
+)
+.join("") || `<p class="text-center text-xs text-slate-400 py-6">No notifications yet.</p>`
+}
+</div>
+</div>`;
+} else if (m === "addProperty") {
+body = `
+<div class="w-full max-w-lg rounded-3xl border border-white/20 bg-slate-900/95 text-white shadow-2xl overflow-hidden my-auto" data-testid="add-property-modal">
+<div class="flex items-center justify-between border-b border-white/15 bg-slate-950/80 px-5 py-4">
+<div class="flex items-center gap-2 font-bold">${iconHtml("building-2", "h-4.5 w-4.5 text-sky-400")}<span>Add New Property (Google Sheets)</span></div>
+<button type="button" data-action="close-header-modal" aria-label="Close add property" class="h-8 w-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer">${iconHtml("x", "h-4 w-4")}</button>
+</div>
+<form id="kh-add-prop-form" class="p-5 space-y-3 text-sm">
+<div id="kh-add-prop-error"></div>
+<div><label class="block text-xs text-slate-300 mb-1">Building / Property Name *</label><input id="kh-prop-name" type="text" required placeholder="e.g. Sapphire Residency" data-testid="add-property-name-input" class="w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3 text-white" /></div>
+<div><label class="block text-xs text-slate-300 mb-1">Property Location Address</label><input id="kh-prop-addr" type="text" placeholder="Plot, Sector, City" class="w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3 text-white" /></div>
+<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+<div><label class="block text-xs text-slate-300 mb-1">Property UPI ID / VPA</label><input id="kh-prop-upi" type="text" placeholder="building@okhdfcbank" data-testid="add-property-upi-input" class="w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3 font-mono text-amber-200" /></div>
+<div><label class="block text-xs text-slate-300 mb-1">UPI Display Name</label><input id="kh-prop-upiname" type="text" placeholder="Owner / Estate Name" class="w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3 text-white" /></div>
+</div>
+<div><label class="block text-xs text-slate-300 mb-1">Owner Contact Phone (+91)</label><input id="kh-prop-phone" type="text" value="+91 " class="w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3 font-mono text-white" /></div>
+<button type="submit" data-testid="add-property-submit-btn" class="w-full h-11 rounded-xl bg-[#007BFF] hover:bg-blue-500 font-bold text-white cursor-pointer mt-2">Save Property</button>
+</form>
+</div>`;
+} else if (m === "addFlat") {
+const defPropId = state.selectedPropertyId || properties[0]?.id || "";
+body = `
+<div class="w-full max-w-lg rounded-3xl border border-white/20 bg-slate-900/95 text-white shadow-2xl overflow-hidden my-auto" data-testid="add-flat-modal">
+<div class="flex items-center justify-between border-b border-white/15 bg-slate-950/80 px-5 py-4">
+<div class="flex items-center gap-2 font-bold">${iconHtml("door-open", "h-4.5 w-4.5 text-indigo-400")}<span>Add New Flat Unit (Google Sheets)</span></div>
+<button type="button" data-action="close-header-modal" aria-label="Close add flat" class="h-8 w-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer">${iconHtml("x", "h-4 w-4")}</button>
+</div>
+<form id="kh-add-flat-form" class="p-5 space-y-3 text-sm">
+<div><label class="block text-xs text-slate-300 mb-1">Select Property *</label><select id="kh-flat-prop" data-testid="add-flat-property-select" class="w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3 text-white">${properties.map((p) => `<option value="${esc(p.id)}" ${p.id === defPropId ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></div>
+<div><label class="block text-xs text-slate-300 mb-1">Flat Name / Number *</label><input id="kh-flat-name" type="text" required placeholder="e.g. Flat 305" data-testid="add-flat-name-input" class="w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3 text-white" /></div>
+<button type="submit" data-testid="add-flat-submit-btn" class="w-full h-11 rounded-xl bg-indigo-600 hover:bg-indigo-500 font-bold text-white cursor-pointer mt-2">Save Flat Unit</button>
+</form>
+</div>`;
+} else if (m === "addRenter") {
+const today = new Date().toISOString().slice(0, 10);
+const canSub = canSubmitWithUniqueId({
+uniqueId: state.addRenterUniqueId,
+status: state.uniqueIdStatus,
+hasFlats: flats.length > 0,
+isSubmitting: state.submittingRenter,
+});
+body = `
+<div class="w-full max-w-lg rounded-3xl border border-white/20 bg-slate-900/95 text-white shadow-2xl overflow-hidden my-auto" data-testid="add-renter-modal">
+<div class="flex items-center justify-between border-b border-white/15 bg-slate-950/80 px-5 py-4">
+<div class="flex items-center gap-2 font-bold">${iconHtml("user-plus", "h-4.5 w-4.5 text-emerald-400")}<span>Add Renter to Flat (Google Sheets)</span></div>
+<button type="button" data-action="close-header-modal" aria-label="Close add renter" class="h-8 w-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer">${iconHtml("x", "h-4 w-4")}</button>
+</div>
+<form id="kh-add-renter-form" class="p-5 space-y-3 text-sm">
+<div>
+<label class="block text-xs text-slate-300 mb-1">Assign to Property &amp; Flat *</label>
+<select id="kh-renter-flat" class="w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3 text-white">
+${flats
+.map((f) => {
+const p = properties.find((pr) => pr.id === f.propertyId);
+return `<option value="${esc(f.id)}">${p ? `${esc(p.name)} — ` : ""}${esc(f.flatName)} (${f.renterName ? `Current: ${esc(f.renterName)}` : "Vacant"})</option>`;
+})
+.join("")}
+</select>
+</div>
+<div class="grid grid-cols-2 gap-3">
+<div><label class="block text-xs text-slate-300 mb-1">Renter Full Name *</label><input id="kh-renter-name" type="text" required placeholder="e.g. Suresh Verma" class="w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3 text-white" /></div>
+<div><label class="block text-xs text-slate-300 mb-1">Mobile (+91) *</label><input id="kh-renter-mobile" type="text" required placeholder="+91 98XXXXXXXX" class="w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3 font-mono text-white" /></div>
+</div>
+<div class="grid grid-cols-2 gap-3">
+<div><label class="block text-xs text-slate-300 mb-1">Aadhaar Number</label><input id="kh-renter-aadhaar" type="text" placeholder="XXXX-XXXX-XXXX" class="w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3 font-mono text-white" /></div>
+<div><label class="block text-xs text-slate-300 mb-1">Move-in Date</label><input id="kh-renter-join" type="date" value="${today}" class="w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3 font-mono text-white" /></div>
+</div>
+<div class="grid grid-cols-2 gap-3">
+<div>
+<label class="block text-xs leading-4 text-slate-300 mb-1.5">Rent Payment Mode</label>
+<select id="kh-renter-mode" class="w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3 text-white">
+<option value="Advance">Advance</option>
+<option value="Rent in Arrears">Rent in Arrears</option>
+</select>
+</div>
+<div class="relative">
+<label for="renter-unique-id" class="block text-xs leading-4 text-slate-300 mb-1.5">Unique ID *</label>
+<input id="renter-unique-id" name="uniqueId" type="text" inputmode="numeric" autocomplete="off" required value="${esc(state.addRenterUniqueId)}" placeholder="Enter Unique ID digits" data-testid="add-renter-unique-id-input" class="w-full h-10 rounded-xl border bg-slate-950 pl-3 pr-10 font-mono text-white outline-none transition-colors border-white/20" />
+<span id="kh-uid-badge" class="pointer-events-none absolute right-3 top-[22px] h-10 flex items-center justify-center text-sm leading-none"></span>
+</div>
+</div>
+<div class="space-y-1.5">
+<div id="kh-uid-feedback-slot"></div>
+<p data-testid="unique-id-helper-note" class="text-[11px] leading-relaxed text-slate-400">${esc(UNIQUE_ID_HELPER_NOTE)}</p>
+</div>
+<div><label class="block text-xs text-slate-300 mb-1">Permanent Address</label><input id="kh-renter-addr" type="text" placeholder="Home city / permanent address" class="w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3 text-white" /></div>
+<button id="kh-add-renter-submit" type="submit" data-testid="add-renter-submit-btn" ${canSub ? "" : "disabled"} class="w-full h-11 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 disabled:cursor-not-allowed font-bold text-white cursor-pointer mt-2 transition-opacity">${state.submittingRenter ? "Saving to Google Sheets..." : "Save Renter to Flat"}</button>
+</form>
+</div>`;
+} else if (m === "editProperty") {
+const targetProp = properties.find((p) => p.id === (state.editPropSelectedId || state.selectedPropertyId)) || properties[0];
+body = `
+<div class="w-full max-w-lg rounded-3xl border border-white/20 bg-slate-900/95 text-white shadow-2xl overflow-hidden my-auto" data-testid="edit-property-modal">
+<div class="flex items-center justify-between border-b border-white/15 bg-slate-950/80 px-5 py-4">
+<div class="flex items-center gap-2 font-bold">${iconHtml("pencil", "h-4.5 w-4.5 text-amber-400")}<span>Edit Property Details (Google Sheets)</span></div>
+<button type="button" data-action="close-header-modal" aria-label="Close edit property" class="h-8 w-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer">${iconHtml("x", "h-4 w-4")}</button>
+</div>
+<form id="kh-edit-prop-form" class="p-5 space-y-3 text-sm">
+<div id="kh-edit-prop-error"></div>
+<div>
+<label class="block text-xs text-slate-300 mb-1">Select Property to Edit *</label>
+<select id="kh-edit-prop-select" class="w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3 text-white">
+${properties.map((p) => `<option value="${esc(p.id)}" ${targetProp?.id === p.id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}
+</select>
+</div>
+<div><label class="block text-xs text-slate-300 mb-1">Property Name *</label><input id="kh-edit-prop-name" type="text" required value="${esc(targetProp?.name || "")}" class="w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3 text-white" /></div>
+<div><label class="block text-xs text-slate-300 mb-1">Full Address *</label><input id="kh-edit-prop-addr" type="text" required value="${esc(targetProp?.address || "")}" class="w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3 text-white" /></div>
+<div class="grid grid-cols-2 gap-3">
+<div><label class="block text-xs text-slate-300 mb-1">Owner UPI ID *</label><input id="kh-edit-prop-upi" type="text" required value="${esc(targetProp?.upiId || "")}" class="w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3 font-mono text-white" /></div>
+<div><label class="block text-xs text-slate-300 mb-1">Owner UPI Name</label><input id="kh-edit-prop-upiname" type="text" value="${esc(targetProp?.upiDisplayName || "")}" class="w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3 text-white" /></div>
+</div>
+<div><label class="block text-xs text-slate-300 mb-1">Owner Phone</label><input id="kh-edit-prop-phone" type="text" value="${esc(targetProp?.ownerPhone || "")}" class="w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3 font-mono text-white" /></div>
+<button type="submit" ${properties.length === 0 ? "disabled" : ""} class="w-full h-11 rounded-xl bg-amber-600 hover:bg-amber-500 disabled:opacity-50 font-bold text-white cursor-pointer mt-2">Save Property Changes</button>
+</form>
+</div>`;
+} else if (m === "profile" && state.session) {
+const ap = {
+name: state.session.name,
+username: state.session.username,
+role: state.session.role,
+userId: state.session.userId,
+details: adminAccount || null,
+};
+const initials =
+(ap.name || ap.username || "A")
+.trim()
+.split(/\s+/)
+.filter(Boolean)
+.slice(0, 2)
+.map((part) => part[0]?.toUpperCase() || "")
+.join("") || "A";
+const roleLabel = ap.role
+? ap.role.charAt(0).toUpperCase() + ap.role.slice(1).toLowerCase()
+: "Admin";
+const pp = state.profilePanel;
+const activeBtnCls = "kh-profile-action-active border-[#007BFF] bg-[#007BFF]/15 text-sky-200";
+const idleBtnCls = "border-white/12 bg-white/[0.04] hover:bg-white/[0.09] text-slate-100";
+body = `
+<div class="kh-profile-modal w-full max-w-[496px] rounded-[24px] border border-white/15 bg-[#0b1120] text-white shadow-[0_28px_70px_rgba(2,6,23,0.72)] overflow-hidden my-auto" data-testid="admin-profile-modal">
+<div data-testid="profile-identity-card" class="relative">
+<div aria-hidden="true" class="kh-profile-top-bar h-[3px] w-full bg-gradient-to-r from-[#007BFF] via-sky-400 to-[#FFC107]"></div>
+<div class="kh-profile-cover relative h-[96px] overflow-hidden bg-gradient-to-br from-[#0f172a] via-[#132347] to-[#0b132b] px-6 pt-4">
+<svg aria-hidden="true" class="pointer-events-none absolute inset-0 h-full w-full opacity-[0.14]" xmlns="http://www.w3.org/2000/svg"><defs><pattern id="kh-profile-arch-grid" width="28" height="28" patternUnits="userSpaceOnUse"><path d="M 28 0 L 0 0 0 28" fill="none" stroke="#93c5fd" stroke-width="0.75"/></pattern></defs><rect width="100%" height="100%" fill="url(#kh-profile-arch-grid)"/></svg>
+<div aria-hidden="true" class="pointer-events-none absolute -top-12 right-8 h-36 w-56 rounded-full bg-[#007BFF]/25 blur-2xl"></div>
+<div class="relative z-10 flex items-center justify-between">
+<span class="kh-profile-cover-kicker text-xs font-semibold tracking-wide text-slate-200/90">Admin Profile</span>
+<button type="button" data-action="close-header-modal" aria-label="Close profile" class="kh-profile-close-btn h-8 w-8 rounded-full border border-white/15 bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer transition-colors">${iconHtml("x", "h-4 w-4")}</button>
+</div>
+</div>
+<div class="px-6 pb-5">
+<div class="relative -mt-10 flex items-end justify-between gap-4">
+<div class="relative shrink-0">
+<div class="kh-profile-avatar-ring h-[76px] w-[76px] rounded-[20px] p-[3px] bg-[#0b1120] shadow-[0_12px_28px_rgba(2,6,23,0.45)]">
+<div class="kh-profile-avatar-inner h-full w-full rounded-[17px] bg-gradient-to-br from-[#007BFF] via-[#1d4ed8] to-[#0f172a] border border-white/20 flex items-center justify-center">
+<span class="kh-profile-avatar-text text-2xl font-extrabold tracking-tight text-white select-none">${esc(initials)}</span>
+</div>
+</div>
+<span title="Verified Administrator" class="kh-profile-verified-badge absolute -bottom-1 -right-1 h-6 w-6 rounded-full bg-emerald-500 border-2 border-[#0b1120] text-white flex items-center justify-center shadow-sm">${iconHtml("shield-check", "h-3.5 w-3.5")}</span>
+</div>
+<div class="pb-1 text-right min-w-0">
+<div class="kh-profile-meta-muted text-[11px] font-medium text-slate-400">Account ID</div>
+<div class="kh-profile-id text-xs font-mono tabular-nums font-semibold text-slate-200 truncate">${esc(ap.userId)}</div>
+</div>
+</div>
+<div class="mt-3.5 space-y-1">
+<h2 class="kh-profile-name text-[22px] leading-tight font-bold tracking-tight text-white truncate">${esc(ap.name)}</h2>
+<div class="kh-profile-subline flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-300">
+<span class="font-mono tabular-nums text-sky-300 font-medium">@${esc(ap.username)}</span>
+<span aria-hidden="true" class="text-slate-500">·</span>
+<span>${esc(roleLabel)}</span>
+<span aria-hidden="true" class="text-slate-500">·</span>
+<span class="text-emerald-300 font-medium">Verified Active</span>
+</div>
+</div>
+</div>
+</div>
+<div class="px-6 pb-5 space-y-5">
+<div data-testid="profile-details-card" class="kh-profile-ledger rounded-2xl border border-white/10 bg-white/[0.03] overflow-hidden">
+<div class="kh-profile-ledger-grid grid grid-cols-2 divide-x divide-white/10">
+<div class="px-4 py-3.5 min-w-0 border-b border-white/10"><div class="kh-profile-field-label text-[11px] font-medium text-slate-400">Email Address</div><div class="kh-profile-field-value mt-1 text-[13px] font-semibold text-slate-100 truncate">${esc(ap.details?.email || "Not set")}</div></div>
+<div class="px-4 py-3.5 min-w-0 border-b border-white/10"><div class="kh-profile-field-label text-[11px] font-medium text-slate-400">Mobile Number</div><div class="kh-profile-field-value mt-1 text-[13px] font-mono tabular-nums font-semibold text-slate-100 truncate">${esc(ap.details?.mobile || "Not set")}</div></div>
+<div class="px-4 py-3.5 min-w-0"><div class="kh-profile-field-label text-[11px] font-medium text-slate-400">Assigned Scope</div><div class="kh-profile-field-value mt-1 text-[13px] font-semibold text-slate-100 truncate">${esc(ap.details?.assignedProperty || "All Properties")}</div></div>
+<div class="px-4 py-3.5 min-w-0"><div class="kh-profile-field-label text-[11px] font-medium text-slate-400">Portfolio Access</div><div class="kh-profile-field-value mt-1 text-[13px] font-semibold text-slate-100 truncate"><span class="font-mono tabular-nums">${properties.length}</span> ${properties.length === 1 ? "Property" : "Properties"} <span aria-hidden="true" class="opacity-45">·</span> <span class="font-mono tabular-nums">${flats.length}</span> ${flats.length === 1 ? "Flat" : "Flats"}</div></div>
+</div>
+</div>
+<div class="space-y-2.5">
+<div class="kh-profile-section-title text-xs font-semibold text-slate-400">Account &amp; Preferences</div>
+<div class="grid grid-cols-2 gap-2.5">
+<button type="button" data-profile-panel="name" data-testid="profile-btn-change-name" class="kh-profile-action-btn h-11 rounded-xl border px-3.5 text-xs font-semibold inline-flex items-center justify-start gap-2.5 cursor-pointer transition-colors whitespace-nowrap ${pp === "name" ? activeBtnCls : idleBtnCls}">${iconHtml("pencil", "h-3.5 w-3.5 shrink-0 text-sky-400")}<span class="truncate">Change Name</span></button>
+<button type="button" data-profile-panel="username" data-testid="profile-btn-change-username" class="kh-profile-action-btn h-11 rounded-xl border px-3.5 text-xs font-semibold inline-flex items-center justify-start gap-2.5 cursor-pointer transition-colors whitespace-nowrap ${pp === "username" ? activeBtnCls : idleBtnCls}">${iconHtml("at-sign", "h-3.5 w-3.5 shrink-0 text-indigo-400")}<span class="truncate">Change Username</span></button>
+<button type="button" data-profile-panel="password" data-testid="profile-btn-change-password" class="kh-profile-action-btn h-11 rounded-xl border px-3.5 text-xs font-semibold inline-flex items-center justify-start gap-2.5 cursor-pointer transition-colors whitespace-nowrap ${pp === "password" ? activeBtnCls : idleBtnCls}">${iconHtml("key-round", "h-3.5 w-3.5 shrink-0 text-amber-400")}<span class="truncate">Change Password</span></button>
+<button type="button" data-profile-panel="theme" data-testid="profile-btn-change-theme" class="kh-profile-action-btn h-11 rounded-xl border px-3.5 text-xs font-semibold inline-flex items-center justify-start gap-2.5 cursor-pointer transition-colors whitespace-nowrap ${pp === "theme" ? activeBtnCls : idleBtnCls}">${iconHtml("palette", "h-3.5 w-3.5 shrink-0 text-cyan-400")}<span class="truncate">Change Theme</span></button>
+</div>
+</div>
+${
+pp === "name"
+? `<form id="kh-prof-name-form" class="kh-profile-inline-panel rounded-2xl border border-white/12 bg-slate-950/75 p-4 space-y-3">
+<label class="block text-xs font-semibold text-slate-200">Update Full Name</label>
+<input id="kh-prof-name-input" type="text" value="${esc(ap.name)}" placeholder="Enter new full name" class="w-full h-10 rounded-xl border border-white/15 bg-slate-900 px-3.5 text-xs text-white outline-none focus:border-[#007BFF]" />
+${state.profileFormError ? `<p class="text-xs text-rose-400">${esc(state.profileFormError)}</p>` : ""}
+<div class="flex items-center gap-2"><button type="submit" class="flex-1 h-10 rounded-xl bg-[#007BFF] hover:bg-blue-600 text-xs font-bold text-white cursor-pointer">Save Name</button><button type="button" data-profile-panel="" class="h-10 px-4 rounded-xl border border-white/12 bg-white/5 hover:bg-white/12 text-xs font-semibold text-slate-200 cursor-pointer">Cancel</button></div>
+</form>`
+: ""
+}
+${
+pp === "username"
+? `<form id="kh-prof-user-form" class="kh-profile-inline-panel rounded-2xl border border-white/12 bg-slate-950/75 p-4 space-y-3">
+<label class="block text-xs font-semibold text-slate-200">Update Login Username</label>
+<input id="kh-prof-user-input" type="text" value="${esc(ap.username)}" placeholder="Enter new username" class="w-full h-10 rounded-xl border border-white/15 bg-slate-900 px-3.5 text-xs font-mono text-white outline-none focus:border-[#007BFF]" />
+${state.profileFormError ? `<p class="text-xs text-rose-400">${esc(state.profileFormError)}</p>` : ""}
+<div class="flex items-center gap-2"><button type="submit" class="flex-1 h-10 rounded-xl bg-[#007BFF] hover:bg-blue-600 text-xs font-bold text-white cursor-pointer">Save Username</button><button type="button" data-profile-panel="" class="h-10 px-4 rounded-xl border border-white/12 bg-white/5 hover:bg-white/12 text-xs font-semibold text-slate-200 cursor-pointer">Cancel</button></div>
+</form>`
+: ""
+}
+${
+pp === "password"
+? `<form id="kh-prof-pass-form" class="kh-profile-inline-panel rounded-2xl border border-white/12 bg-slate-950/75 p-4 space-y-3">
+<label class="block text-xs font-semibold text-slate-200">Update Account Password</label>
+<input id="kh-prof-pass1" type="password" placeholder="New password" class="w-full h-10 rounded-xl border border-white/15 bg-slate-900 px-3.5 text-xs text-white outline-none focus:border-[#007BFF]" />
+<input id="kh-prof-pass2" type="password" placeholder="Confirm new password" class="w-full h-10 rounded-xl border border-white/15 bg-slate-900 px-3.5 text-xs text-white outline-none focus:border-[#007BFF]" />
+${state.profileFormError ? `<p class="text-xs text-rose-400">${esc(state.profileFormError)}</p>` : ""}
+<div class="flex items-center gap-2"><button type="submit" class="flex-1 h-10 rounded-xl bg-[#007BFF] hover:bg-blue-600 text-xs font-bold text-white cursor-pointer">Save Password</button><button type="button" data-profile-panel="" class="h-10 px-4 rounded-xl border border-white/12 bg-white/5 hover:bg-white/12 text-xs font-semibold text-slate-200 cursor-pointer">Cancel</button></div>
+</form>`
+: ""
+}
+${
+pp === "theme"
+? `<div class="kh-profile-inline-panel rounded-2xl border border-white/12 bg-slate-950/75 p-4 space-y-3">
+<div class="text-xs font-semibold text-slate-200">Appearance Mode</div>
+<div class="grid grid-cols-3 gap-2">
+${[
+["dark", "Dark Mode", "moon"],
+["light", "White Mode", "sun"],
+["system", "System Default", "monitor"],
+]
+.map(([id, lbl, ic]) => {
+const sel = id === state.activeTheme;
+return `<button type="button" data-theme-option="${id}" data-testid="theme-option-${id}" class="kh-profile-theme-btn relative flex flex-col items-center justify-center gap-1.5 rounded-xl border px-2 py-3 text-center text-xs font-semibold cursor-pointer transition-colors ${sel ? "kh-profile-theme-selected border-[#007BFF] bg-[#007BFF]/18 text-white" : "border-white/12 bg-white/[0.04] hover:bg-white/[0.09] text-slate-300"}">${iconHtml(ic, "h-4 w-4 shrink-0")}<span class="leading-tight whitespace-nowrap">${lbl}</span>${sel ? iconHtml("check", "absolute top-1.5 right-1.5 h-3.5 w-3.5 text-sky-400") : ""}</button>`;
+})
+.join("")}
+</div>
+</div>`
+: ""
+}
+</div>
+<div class="kh-profile-footer flex items-center justify-between gap-3 border-t border-white/10 bg-white/[0.02] px-6 py-3.5">
+<span class="kh-profile-footer-note text-xs text-slate-400 truncate">Signed in as <span class="font-medium text-slate-200">@${esc(ap.username)}</span></span>
+<button type="button" data-action="logout" data-testid="profile-btn-logout" class="kh-profile-logout-btn h-10 px-4 rounded-xl border border-rose-500/35 bg-rose-500/15 hover:bg-rose-600 text-xs font-semibold text-rose-200 hover:text-white inline-flex items-center justify-center gap-2 cursor-pointer transition-colors whitespace-nowrap shrink-0">${iconHtml("log-out", "h-3.5 w-3.5")}<span>Logout</span></button>
+</div>
+</div>`;
+}
+if (!body) return "";
+return `<div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-md p-4 overflow-y-auto" role="dialog" aria-modal="true">${body}</div>`;
+}
+function renderSettingsModal() {
+if (!state.settingsOpen) return "";
+const tabs = [
+["createUser", "Create User ID", "user-plus"],
+["registerUser", "Register User", "users"],
+["backgroundPhoto", "Background Photo", "image"],
+["lastLogin", "Last Login", "clock"],
+["editEverything", "Edit Everything", "file-edit"],
+["driveMonitor", "Drive Auto-Sync", "folder-sync"],
+["deleteCenter", "Delete Center", "trash-2"],
+];
+const tab = state.settingsTab;
+const users = state.users;
+const props = sortPropertiesByName(state.workspace.properties);
+const flats = state.workspace.flats;
+const bills = state.workspace.bills;
+let content = "";
+if (tab === "createUser") {
+content = `
+<form id="kh-create-user-form" class="space-y-4 max-w-2xl mx-auto">
+<div class="flex items-center justify-between"><h3 class="text-base font-bold text-white">Create User ID (Firebase Firestore)</h3><span class="rounded-lg border border-amber-400/35 bg-amber-500/15 px-2.5 py-1 text-[11px] font-bold text-amber-200">Firebase Module</span></div>
+<div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-sm">
+<div><label class="block text-xs text-slate-300 mb-1">Full Name *</label><input id="kh-cu-name" type="text" required placeholder="e.g. Amit Verma" class="w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3 text-white outline-none focus:border-[#007BFF]" /></div>
+<div><label class="block text-xs text-slate-300 mb-1">Username *</label><input id="kh-cu-user" type="text" required placeholder="e.g. amit.301" class="w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3 font-mono text-white outline-none focus:border-[#007BFF]" /></div>
+<div><label class="block text-xs text-slate-300 mb-1">Set Password *</label><input id="kh-cu-pass" type="text" required placeholder="Plain-text password (min 6 chars)" class="w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3 font-mono text-white outline-none focus:border-[#007BFF]" /></div>
+<div><label class="block text-xs text-slate-300 mb-1">Assign Role *</label><select id="kh-cu-role" class="w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3 text-white outline-none focus:border-[#007BFF]"><option value="admin">Admin</option><option value="renter" selected>Renter</option><option value="viewer">Viewer</option><option value="manager">Manager</option></select></div>
+<div><label class="block text-xs text-slate-300 mb-1">Email (Optional)</label><input id="kh-cu-email" type="email" placeholder="user@domain.com" class="w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3 text-white outline-none focus:border-[#007BFF]" /></div>
+<div><label class="block text-xs text-slate-300 mb-1">Mobile Number</label><input id="kh-cu-mobile" type="text" placeholder="+91 98XXXXXXXX" class="w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3 font-mono text-white outline-none focus:border-[#007BFF]" /></div>
+<div><label class="block text-xs text-slate-300 mb-1">Aadhaar Number</label><input id="kh-cu-aadhaar" type="text" placeholder="XXXX-XXXX-XXXX" class="w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3 font-mono text-white outline-none focus:border-[#007BFF]" /></div>
+<div class="grid grid-cols-2 gap-2">
+<div><label class="block text-xs text-slate-300 mb-1">Property Scope</label><input id="kh-cu-prop" type="text" placeholder="Building" class="w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-2.5 text-xs text-white" /></div>
+<div><label class="block text-xs text-slate-300 mb-1">Flat Scope</label><input id="kh-cu-flat" type="text" placeholder="Flat 101" class="w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-2.5 text-xs text-white" /></div>
+</div>
+</div>
+<div id="kh-cu-error"></div>
+<button type="submit" class="w-full h-11 rounded-xl bg-[#007BFF] hover:bg-blue-500 font-bold text-sm text-white transition cursor-pointer">Create User ID in Firebase</button>
+</form>`;
+} else if (tab === "registerUser") {
+const q = state.registerUserSearch.trim().toLowerCase();
+const rf = state.registerRoleFilter;
+const filtered = users.filter((u) => {
+if (rf === "blocked") { if (!u.isBlocked) return false; } else { if (u.isBlocked || u.role !== rf) return false; }
+if (!q) return true;
+return [u.name, u.username, u.renterId, u.aadhaar, u.mobile, u.assignedFlat, u.assignedProperty].some((v) => String(v || "").toLowerCase().includes(q));
+});
+content = `
+<div class="space-y-4">
+<div class="relative flex-1 min-w-[240px]">
+${iconHtml("search", "pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400")}
+<input id="kh-reg-search" type="text" value="${esc(state.registerUserSearch)}" placeholder="Search by Name, Username, Renter ID, Aadhaar, Mobile, Flat..." class="w-full h-10 rounded-xl border border-white/20 bg-slate-950 pl-10 pr-4 text-sm text-white placeholder:text-slate-400 outline-none focus:border-[#007BFF]" />
+</div>
+<div class="flex flex-wrap items-center gap-2">
+${[["admin","Admin"],["renter","Renter"],["viewer","Viewer"],["manager","Manager"],["blocked","Blocked"]].map(([k, lbl]) => {
+const cnt = k === "blocked" ? users.filter((u) => u.isBlocked).length : users.filter((u) => !u.isBlocked && u.role === k).length;
+return `<button type="button" data-reg-role="${k}" class="rounded-xl border px-3.5 py-1.5 text-xs font-bold transition cursor-pointer ${rf === k ? "border-[#007BFF] bg-[#007BFF] text-white" : "border-white/15 bg-white/5 text-slate-300 hover:bg-white/15"}">${lbl} (${cnt})</button>`;
+}).join("")}
+</div>
+<div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+${
+filtered
+.map((u) => {
+const badge = u.isBlocked ? "BLOCKED" : u.role === "renter" ? "RENTER (AADHAAR-ISOLATED)" : u.role.toUpperCase();
+const bCls = u.isBlocked ? "bg-rose-500/25 text-rose-200 border border-rose-400/40" : u.role === "admin" ? "bg-blue-500/25 text-blue-200 border border-blue-400/40" : "bg-amber-500/25 text-amber-200 border border-amber-400/40";
+return `
+<div class="rounded-2xl border border-white/15 bg-slate-950/75 p-4 space-y-3">
+<div class="flex items-start justify-between gap-2">
+<div><div class="text-sm font-extrabold text-white">${esc(u.name)}</div><div class="text-xs font-mono text-sky-300">@${esc(u.username)} ${u.email ? `· ${esc(u.email)}` : ""}</div></div>
+<span class="rounded-lg px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${bCls}">${badge}</span>
+</div>
+<div class="rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-[11px] text-slate-300"><span class="font-bold text-slate-200">Assigned Scope:</span> ${esc([u.assignedProperty || "General", u.assignedFlat || "Unit", u.aadhaar || "No Aadhaar", u.renterId || u.userId].join(" - "))}</div>
+<div class="flex flex-wrap items-center gap-2 pt-1">
+<button type="button" data-edit-user="${esc(u.id)}" class="inline-flex items-center gap-1 rounded-lg border border-white/20 bg-white/10 hover:bg-white/20 px-3 py-1.5 text-xs font-semibold text-white cursor-pointer">${iconHtml("pencil", "h-3.5 w-3.5")}<span>Edit ID</span></button>
+<button type="button" data-toggle-block="${esc(u.id)}" class="inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-semibold cursor-pointer ${u.isBlocked ? "border-emerald-400/40 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30" : "border-amber-400/40 bg-amber-500/20 text-amber-200 hover:bg-amber-500/30"}">${iconHtml("ban", "h-3.5 w-3.5")}<span>${u.isBlocked ? "Unblock" : "Block"}</span></button>
+<button type="button" data-delete-user="${esc(u.id)}" class="inline-flex items-center gap-1 rounded-lg border border-rose-400/40 bg-rose-500/20 hover:bg-rose-500/30 px-3 py-1.5 text-xs font-semibold text-rose-200 cursor-pointer">${iconHtml("trash-2", "h-3.5 w-3.5")}<span>Delete</span></button>
+</div>
+</div>`;
+})
+.join("") || `<p class="col-span-full text-center text-sm text-slate-400 py-8">No registered users found in this filter.</p>`
+}
+</div>
+${
+state.editingUser
+? `<div class="rounded-2xl border border-sky-400/40 bg-slate-950 p-4 space-y-3">
+<div class="flex items-center justify-between"><h4 class="text-sm font-bold text-sky-300">Edit User ID: ${esc(state.editingUser.name)} (@${esc(state.editingUser.username)})</h4><button type="button" data-action="close-edit-user" class="text-xs text-slate-300 hover:text-white cursor-pointer">Close</button></div>
+<div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+<input id="kh-eu-name" type="text" value="${esc(state.editingUser.name)}" placeholder="Name" class="h-9 rounded-lg border border-white/20 bg-slate-900 px-3 text-white" />
+<input id="kh-eu-pass" type="text" value="${esc(state.editingUser.password)}" placeholder="Password" class="h-9 rounded-lg border border-white/20 bg-slate-900 px-3 font-mono text-white" />
+<select id="kh-eu-role" class="h-9 rounded-lg border border-white/20 bg-slate-900 px-3 text-white">${["admin","renter","viewer","manager"].map((r) => `<option value="${r}" ${state.editingUser.role === r ? "selected" : ""}>${r[0].toUpperCase() + r.slice(1)}</option>`).join("")}</select>
+</div>
+<button type="button" data-action="save-edit-user" class="rounded-xl bg-[#007BFF] hover:bg-blue-500 px-4 py-2 text-xs font-bold text-white cursor-pointer">Save Changes to Firebase</button>
+</div>`
+: ""
+}
+</div>`;
+} else if (tab === "backgroundPhoto") {
+const url = state.draftBgUrl || state.backgroundConfig.imageUrl || DEFAULT_LUXURY_BG_URL;
+const name = state.draftBgName || state.backgroundConfig.fileName || "luxury_modern_house_hd.jpg";
+content = `
+<div class="max-w-2xl mx-auto space-y-4">
+<div class="flex items-center justify-between"><h3 class="text-base font-bold text-white">HD Home Background Manager</h3><span class="inline-flex items-center gap-1.5 rounded-lg border border-emerald-400/40 bg-emerald-500/20 px-2.5 py-1 text-xs font-bold text-emerald-200">${iconHtml("lock", "h-3.5 w-3.5")}<span>Active Home Background Locked</span></span></div>
+<div class="relative rounded-2xl overflow-hidden border border-white/20 h-56 bg-slate-950"><img src="${esc(url)}" alt="Active HD Home Background Preview" class="h-full w-full object-cover" /><div class="absolute bottom-3 left-3 rounded-lg bg-slate-950/75 backdrop-blur-md px-3 py-1 text-xs font-mono text-white">${esc(name)}</div></div>
+<div class="flex flex-wrap items-center gap-3">
+<label class="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 hover:bg-white/20 px-4 py-2.5 text-xs font-bold text-white cursor-pointer transition">${iconHtml("upload", "h-4 w-4")}<span>Upload HD Image</span><input id="kh-bg-upload" type="file" accept="image/*" class="hidden" /></label>
+<button type="button" data-action="reset-bg" class="inline-flex items-center gap-1.5 rounded-xl border border-rose-400/40 bg-rose-500/20 hover:bg-rose-500/30 px-4 py-2.5 text-xs font-bold text-rose-200 cursor-pointer">${iconHtml("trash-2", "h-4 w-4")}<span>Delete</span></button>
+<button type="button" data-action="save-bg" class="ml-auto inline-flex items-center gap-1.5 rounded-xl bg-[#007BFF] hover:bg-blue-500 px-4 py-2.5 text-xs font-bold text-white cursor-pointer">${iconHtml("check-circle-2", "h-4 w-4")}<span>Save &amp; Apply HD Home Background</span></button>
+</div>
+</div>`;
+} else if (tab === "lastLogin") {
+content = `
+<div class="space-y-3">
+<div class="flex items-center justify-between"><h3 class="text-base font-bold text-white flex items-center gap-2">${iconHtml("shield-check", "h-4.5 w-4.5 text-emerald-400")}<span>Firebase Admin Login History Logs</span></h3><span class="text-xs font-mono text-slate-300">${state.loginLogs.length} entries</span></div>
+<div class="divide-y divide-white/10 rounded-2xl border border-white/15 bg-slate-950/75 overflow-hidden">
+${
+state.loginLogs
+.map(
+(l) => `
+<div class="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs">
+<div><div class="font-bold text-white">${esc(l.name)} <span class="font-mono text-sky-300">@${esc(l.username)}</span> <span class="text-slate-400">(${esc(String(l.role).toUpperCase())})</span></div><div class="text-slate-400 mt-0.5">${esc(l.deviceInfo)}</div></div>
+<div class="text-right font-mono"><span class="inline-block rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${l.status === "blocked" ? "bg-rose-500/25 text-rose-200" : "bg-emerald-500/25 text-emerald-200"}">${l.status === "blocked" ? "Blocked Gate" : "Verified"}</span><div class="text-slate-300 mt-1">${new Date(l.timestampMs).toLocaleString("en-IN")}</div></div>
+</div>`
+)
+.join("") || `<p class="p-6 text-center text-xs text-slate-400">No login logs recorded yet.</p>`
+}
+</div>
+</div>`;
+} else if (tab === "editEverything") {
+const q = state.billSearch.trim().toLowerCase();
+const filtered = [...bills]
+.sort((a, b) => String(b.billingMonthKey).localeCompare(String(a.billingMonthKey)))
+.filter((b) => !q || [b.renterName, b.flatName, b.propertyName, b.billingMonth].some((v) => String(v || "").toLowerCase().includes(q)));
+content = `
+<div class="space-y-4">
+<div class="flex flex-wrap items-center justify-between gap-3">
+<div class="relative flex-1 min-w-[240px]">${iconHtml("search", "pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400")}<input id="kh-bill-search" type="text" value="${esc(state.billSearch)}" placeholder="Search tenant, flat, month..." class="w-full h-10 rounded-xl border border-white/20 bg-slate-950 pl-10 pr-4 text-sm text-white placeholder:text-slate-400 outline-none focus:border-[#007BFF]" /></div>
+<span class="rounded-lg border border-sky-400/35 bg-sky-500/15 px-2.5 py-1 text-[11px] font-bold text-sky-200">Apps Script · ${filtered.length} Bills</span>
+</div>
+<div class="divide-y divide-white/10 rounded-2xl border border-white/15 bg-slate-950/75 overflow-hidden">
+${
+filtered
+.map(
+(b) => `
+<div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs">
+<div><div class="font-bold text-white">${esc(b.propertyName)} · ${esc(b.flatName)} — ${esc(b.billingMonth)}</div><div class="font-mono text-slate-300 mt-0.5">Tenant: ${esc(b.renterName)} · Total: ₹${formatINR(b.grandTotalBilled)} · Paid: ₹${formatINR(b.totalAmountPaid)}</div></div>
+<div class="flex items-center gap-2">
+<button type="button" data-edit-bill="${esc(b.id)}" class="inline-flex items-center gap-1 rounded-lg bg-[#007BFF] hover:bg-blue-500 px-3 py-1.5 text-xs font-bold text-white cursor-pointer">${iconHtml("pencil", "h-3.5 w-3.5")}<span>Edit</span></button>
+<button type="button" data-delete-bill="${esc(b.id)}" class="inline-flex items-center gap-1 rounded-lg border border-rose-400/40 bg-rose-500/20 hover:bg-rose-500/35 px-3 py-1.5 text-xs font-bold text-rose-200 cursor-pointer">${iconHtml("trash-2", "h-3.5 w-3.5")}<span>Delete</span></button>
+</div>
+</div>`
+)
+.join("") || `<p class="p-6 text-center text-sm text-slate-400">No billing records matched your search.</p>`
+}
+</div>
+</div>`;
+} else if (tab === "driveMonitor") {
+content = `
+<div class="space-y-5 max-w-3xl mx-auto" data-testid="drive-monitor-panel">
+<div class="flex flex-wrap sm:flex-nowrap items-start justify-between gap-3">
+<div class="flex-1 min-w-0">
+<h3 class="text-base font-bold text-white flex items-center gap-2">${iconHtml("folder-sync", "h-5 w-5 text-sky-400 shrink-0")}<span>Real-Time Google Drive Document Monitor</span></h3>
+<p class="text-xs text-slate-300 mt-0.5">Periodically scans your linked Google Drive folder for new renter KYC uploads and automatically updates each renter's document URLs in Firebase Firestore.</p>
+</div>
+<a href="${esc(GOOGLE_DRIVE_FOLDER_URL)}" target="_blank" rel="noopener noreferrer" class="shrink-0 inline-flex items-center gap-1.5 rounded-xl border border-sky-400/35 bg-sky-500/15 hover:bg-sky-500/25 px-3 py-2 text-xs font-bold text-sky-200 transition">${iconHtml("external-link", "h-3.5 w-3.5")}<span>Open Drive Folder</span></a>
+</div>
+<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+<div class="rounded-2xl border border-white/15 bg-white/5 p-4 space-y-3">
+<div class="flex items-center justify-between">
+<div><div class="text-sm font-bold text-white">Automatic Polling</div><p class="text-[11px] text-slate-400">${state.driveMonitorEnabled ? `Checking Drive every ${state.driveMonitorIntervalSec} seconds` : "Paused — use manual scan when ready"}</p></div>
+<button type="button" role="switch" aria-checked="${state.driveMonitorEnabled}" data-action="toggle-drive-monitor" data-testid="drive-monitor-toggle" class="h-8 rounded-xl px-3.5 text-xs font-extrabold transition cursor-pointer ${state.driveMonitorEnabled ? "bg-emerald-600 hover:bg-emerald-500 text-white" : "bg-white/10 hover:bg-white/20 text-slate-300"}">${state.driveMonitorEnabled ? "Active" : "Paused"}</button>
+</div>
+<div>
+<label class="block text-[11px] text-slate-300 mb-1.5">Check Interval</label>
+<div class="grid grid-cols-3 gap-2">
+${[15, 30, 60].map((s) => `<button type="button" data-drive-interval="${s}" data-testid="drive-interval-${s}" class="h-9 rounded-xl border text-xs font-bold transition cursor-pointer ${state.driveMonitorIntervalSec === s ? "border-[#007BFF] bg-[#007BFF] text-white" : "border-white/15 bg-slate-950/70 text-slate-300 hover:bg-white/10"}">Every ${s}s</button>`).join("")}
+</div>
+</div>
+</div>
+<div class="rounded-2xl border border-white/15 bg-white/5 p-4 flex flex-col justify-between space-y-3">
+<div class="space-y-1.5 text-xs">
+<div class="flex items-center justify-between"><span class="text-slate-400">Linked Drive Folder ID</span><span class="font-mono text-[11px] text-sky-300 truncate max-w-[190px]">${esc(GOOGLE_DRIVE_FOLDER_ID)}</span></div>
+<div class="flex items-center justify-between"><span class="text-slate-400">Last Scan</span><span class="font-mono text-white" data-testid="drive-last-scan-label">${state.driveMonitorLastScanMs ? new Date(state.driveMonitorLastScanMs).toLocaleTimeString() : "Pending"}</span></div>
+<div class="flex items-center justify-between"><span class="text-slate-400">Documents Synced</span><span class="font-mono font-bold text-emerald-300" data-testid="drive-synced-count">${state.driveMonitorSyncedCount}</span></div>
+</div>
+<button type="button" ${state.driveMonitorScanning ? "disabled" : ""} data-action="sync-drive-now" data-testid="settings-scan-drive-btn" class="w-full h-10 rounded-xl bg-[#007BFF] hover:bg-blue-500 disabled:opacity-50 text-xs font-bold text-white flex items-center justify-center gap-2 transition cursor-pointer">${iconHtml("refresh-cw", `h-4 w-4 ${state.driveMonitorScanning ? "animate-spin" : ""}`)}<span>${state.driveMonitorScanning ? "Scanning Drive Folder..." : "Scan Drive Folder Now"}</span></button>
+</div>
+</div>
+${state.driveMonitorError ? `<div class="rounded-xl border border-amber-400/40 bg-amber-500/15 px-4 py-3 text-xs text-amber-200">${esc(state.driveMonitorError)}</div>` : ""}
+<div class="rounded-2xl border border-white/15 bg-slate-950/60 p-4 space-y-2.5 text-xs">
+<div class="font-bold text-white">How Uploaded Files Automatically Match Renters</div>
+<p class="text-slate-300 leading-relaxed">Drop photos directly into your linked Google Drive folder (or a subfolder named with the renter's Unique ID or Flat). The monitor matches each file by <span class="text-sky-300 font-semibold">Unique ID</span>, <span class="text-sky-300 font-semibold">Flat Name</span>, <span class="text-sky-300 font-semibold">Aadhaar Number</span>, or <span class="text-sky-300 font-semibold">Renter Name</span> and updates <span class="font-mono text-emerald-300">renter_documents</span> &amp; renter profiles in Firestore.</p>
+<div class="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 font-mono text-[11px]">
+<div class="rounded-xl border border-white/10 bg-white/5 px-3 py-2"><div class="text-slate-400 text-[10px] font-sans mb-0.5">Renter Photo</div><div class="text-sky-200">1042_renter_photo.jpg</div></div>
+<div class="rounded-xl border border-white/10 bg-white/5 px-3 py-2"><div class="text-slate-400 text-[10px] font-sans mb-0.5">Aadhaar Front</div><div class="text-sky-200">Flat_101_aadhaar_front.png</div></div>
+<div class="rounded-xl border border-white/10 bg-white/5 px-3 py-2"><div class="text-slate-400 text-[10px] font-sans mb-0.5">Aadhaar Back</div><div class="text-sky-200">1042_aadhaar_back.jpg</div></div>
+</div>
+</div>
+</div>`;
+} else if (tab === "deleteCenter") {
+content = `
+<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+<div class="rounded-2xl border border-rose-500/40 bg-rose-950/30 p-5 space-y-4">
+<div class="flex items-center gap-2 text-rose-300 font-extrabold text-sm">${iconHtml("alert-triangle", "h-5 w-5")}<span>Option A: Delete Entire Property</span></div>
+<p class="text-xs text-rose-100/80">Cascade-deletes the selected building, all flats inside it, and all associated billing records from Google Sheets.</p>
+<select id="kh-del-prop-select" class="w-full h-10 rounded-xl border border-rose-400/40 bg-slate-950 px-3 text-sm text-white">
+<option value="">Select Property to Delete...</option>
+${props.map((p) => `<option value="${esc(p.id)}" ${state.deletePropId === p.id ? "selected" : ""}>${esc(p.name)} (${flats.filter((f) => f.propertyId === p.id).length} Flats)</option>`).join("")}
+</select>
+${
+state.confirmDeleteType === "property" && state.deletePropId
+? `<div class="flex items-center gap-2"><button type="button" data-action="confirm-del-prop" class="flex-1 h-10 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-bold text-white cursor-pointer">Confirm Permanent Wipe</button><button type="button" data-action="cancel-del" class="h-10 rounded-xl bg-white/10 px-3 text-xs font-semibold cursor-pointer">Cancel</button></div>`
+: `<button type="button" ${!state.deletePropId ? "disabled" : ""} data-action="ask-del-prop" class="w-full h-10 rounded-xl bg-rose-600/85 hover:bg-rose-600 disabled:opacity-40 text-xs font-bold text-white cursor-pointer">Delete Entire Property</button>`
+}
+</div>
+<div class="rounded-2xl border border-amber-500/40 bg-amber-950/25 p-5 space-y-4">
+<div class="flex items-center gap-2 text-amber-300 font-extrabold text-sm">${iconHtml("alert-triangle", "h-5 w-5")}<span>Option B: Delete Single Flat</span></div>
+<p class="text-xs text-amber-100/80">Permanently removes a single flat unit and its billing ledger while keeping the parent property intact.</p>
+<select id="kh-del-flat-select" class="w-full h-10 rounded-xl border border-amber-400/40 bg-slate-950 px-3 text-sm text-white">
+<option value="">Select Flat to Delete...</option>
+${flats.map((f) => { const p = props.find((pr) => pr.id === f.propertyId); return `<option value="${esc(f.id)}" ${state.deleteFlatId === f.id ? "selected" : ""}>${esc(p?.name || "")} — ${esc(f.flatName)} (${esc(f.renterName || "Vacant")})</option>`; }).join("")}
+</select>
+${
+state.confirmDeleteType === "flat" && state.deleteFlatId
+? `<div class="flex items-center gap-2"><button type="button" data-action="confirm-del-flat" class="flex-1 h-10 rounded-xl bg-amber-600 hover:bg-amber-500 text-xs font-bold text-white cursor-pointer">Confirm Flat Wipe</button><button type="button" data-action="cancel-del" class="h-10 rounded-xl bg-white/10 px-3 text-xs font-semibold cursor-pointer">Cancel</button></div>`
+: `<button type="button" ${!state.deleteFlatId ? "disabled" : ""} data-action="ask-del-flat" class="w-full h-10 rounded-xl bg-amber-600/85 hover:bg-amber-600 disabled:opacity-40 text-xs font-bold text-white cursor-pointer">Delete Single Flat</button>`
+}
+</div>
+<div class="md:col-span-2 rounded-2xl border border-sky-400/35 bg-sky-950/30 p-5 space-y-3">
+<div class="flex items-center gap-2 text-sky-300 font-extrabold text-sm">${iconHtml("alert-triangle", "h-5 w-5")}<span>Option C: Clear Existing Sheet &amp; Auto-Create Clean Tables</span></div>
+<p class="text-xs text-sky-100/80">Instructs Google Apps Script to permanently clear all existing tabs, rows, and columns in your connected Google Sheet and automatically build all 7 empty KirayaHub tables (Properties, Flats, Bills, RenterHistory, Expenses, Messages, DriveUploadsLog).</p>
+${
+state.confirmDeleteType === "resetSheet"
+? `<div class="flex flex-wrap items-center gap-2"><button type="button" data-action="confirm-reset-sheet" class="h-10 rounded-xl bg-rose-600 hover:bg-rose-500 px-4 text-xs font-bold text-white cursor-pointer">Confirm Clear &amp; Create Empty Tables</button><button type="button" data-action="cancel-del" class="h-10 rounded-xl bg-white/10 px-3 text-xs font-semibold cursor-pointer">Cancel</button></div>`
+: `<button type="button" data-action="ask-reset-sheet" class="h-10 rounded-xl bg-[#007BFF] hover:bg-blue-500 px-4 text-xs font-bold text-white cursor-pointer">Clear &amp; Auto-Rebuild Google Sheet</button>`
+}
+</div>
+</div>`;
+}
+return `
+<div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-md p-3 sm:p-5 overflow-y-auto" role="dialog" aria-modal="true" aria-label="KirayaHub Settings" data-testid="settings-modal">
+<div class="w-full max-w-5xl rounded-3xl border border-white/20 bg-slate-900/95 text-white shadow-2xl overflow-hidden my-auto">
+<div class="flex items-center justify-between border-b border-white/15 bg-slate-950/80 px-6 py-4">
+<div><h2 class="text-lg font-extrabold tracking-tight">KirayaHub Control Settings</h2><p class="text-xs text-slate-300">Firebase (Auth, Users, Background, Logs) &amp; Google Apps Script (Bills, Properties, Flats)</p></div>
+<button type="button" data-action="close-settings" aria-label="Close settings" class="h-9 w-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer">${iconHtml("x", "h-4.5 w-4.5")}</button>
+</div>
+<div class="flex items-center gap-1.5 overflow-x-auto border-b border-white/15 bg-slate-950/50 px-4 py-2.5">
+${tabs.map(([k, lbl, ic]) => `<button type="button" data-settings-tab="${k}" data-testid="settings-tab-${k}" class="shrink-0 inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition cursor-pointer ${tab === k ? "bg-[#007BFF] text-white shadow-md shadow-blue-600/30" : "bg-white/5 text-slate-300 hover:bg-white/15 hover:text-white"}">${iconHtml(ic, "h-4 w-4")}<span>${lbl}</span></button>`).join("")}
+</div>
+<div class="p-5 sm:p-6 max-h-[72vh] overflow-y-auto">${content}</div>
+</div>
+</div>`;
+}
+function renderReceiptModal() {
+const bill = state.receiptBill;
+if (!bill) return "";
+const payable = bill.closingBalance > 0 ? bill.closingBalance : bill.grandTotalBilled;
+return `
+<div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-md p-4 overflow-y-auto" role="dialog" aria-modal="true" aria-label="UPI QR Rent Receipt" data-testid="receipt-modal">
+<div class="relative w-full max-w-2xl rounded-3xl border border-white/20 bg-slate-900/95 text-white shadow-2xl overflow-hidden my-auto">
+<div class="flex items-center justify-between border-b border-white/15 px-6 py-4 bg-slate-950/70">
+<div>
+<div class="text-lg font-extrabold tracking-tight"><span style="color:#007BFF">Kiraya</span><span style="color:#FFC107">Hub</span> <span class="text-white/90 font-semibold text-base">Receipt</span></div>
+<p class="text-xs text-slate-300">${esc(bill.propertyName)} — ${esc(bill.flatName)} · ${esc(bill.billingMonth)}</p>
+</div>
+<button type="button" data-action="close-receipt" aria-label="Close receipt" class="h-9 w-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer transition">${iconHtml("x", "h-4.5 w-4.5")}</button>
+</div>
+<div class="p-6 max-h-[75vh] overflow-y-auto space-y-5">
+<div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+<div class="rounded-2xl border border-white/15 bg-white/5 p-4 space-y-2.5 text-sm">
+<div class="flex justify-between text-slate-300"><span>Tenant</span><span class="font-bold text-white">${esc(bill.renterName)}</span></div>
+<div class="flex justify-between text-slate-300"><span>Billing Date</span><span class="font-mono text-white">${esc(bill.billingDate)}</span></div>
+<div class="border-t border-white/10 pt-2 space-y-1.5 font-mono tabular-nums">
+<div class="flex justify-between"><span class="font-sans text-slate-300">Base Rent</span><span>₹${formatINR(bill.baseRent)}</span></div>
+<div class="flex justify-between"><span class="font-sans text-slate-300">Electricity (${bill.electricity?.units || 0} u)</span><span>₹${formatINR(bill.electricity?.charge)}</span></div>
+<div class="flex justify-between"><span class="font-sans text-slate-300">PNG Gas (${bill.pngGas?.units || 0} u)</span><span>₹${formatINR(bill.pngGas?.charge)}</span></div>
+<div class="flex justify-between"><span class="font-sans text-slate-300">Water (${bill.water?.units || 0} u)</span><span>₹${formatINR(bill.water?.charge)}</span></div>
+${bill.netAdditional ? `<div class="flex justify-between"><span class="font-sans text-slate-300">${esc(bill.customChargeName || "Additional / Late Fee")}</span><span>₹${formatINR(bill.netAdditional)}</span></div>` : ""}
+${bill.carryForwardAmount ? `<div class="flex justify-between"><span class="font-sans text-slate-300">Carry Forward (${bill.carryForwardType === "advance" ? "Advance -" : "Due +"})</span><span>${bill.carryForwardType === "advance" ? "-" : "+"}₹${formatINR(bill.carryForwardAmount)}</span></div>` : ""}
+</div>
+<div class="border-t border-white/15 pt-2.5 space-y-1 font-mono tabular-nums">
+<div class="flex justify-between text-base font-bold text-white"><span class="font-sans">Grand Total</span><span>₹${formatINR(bill.grandTotalBilled)}</span></div>
+<div class="flex justify-between text-emerald-300"><span class="font-sans">Paid (${esc(bill.paymentMode)})</span><span>₹${formatINR(bill.totalAmountPaid)}</span></div>
+<div class="flex justify-between font-bold ${bill.closingBalance > 0 ? "text-amber-300" : "text-emerald-400"}"><span class="font-sans">Balance</span><span>${bill.closingBalance > 0 ? `Due ₹${formatINR(bill.closingBalance)}` : "Fully Paid (₹0 Due)"}</span></div>
+</div>
+</div>
+<div class="rounded-2xl border border-white/15 bg-white/5 p-4 flex flex-col items-center justify-between text-center">
+<div class="w-full space-y-1 text-xs text-left mb-3">
+<div class="flex justify-between gap-2"><span class="text-slate-400">Pay UPI Name</span><span class="font-semibold text-white truncate">${esc(bill.upiDisplayName)}</span></div>
+<div class="flex justify-between gap-2"><span class="text-slate-400">Contact Phone Number</span><span class="font-mono text-white">${esc(bill.ownerPhone)}</span></div>
+<div class="flex justify-between gap-2"><span class="text-slate-400">Pay via UPI</span><span class="font-mono text-amber-300 truncate">${esc(bill.upiId)}</span></div>
+</div>
+<div class="text-xs font-bold uppercase tracking-wider text-sky-300 mb-2">Scan QR Code to Pay via UPI</div>
+<div class="rounded-2xl bg-white p-3 shadow-lg" id="kh-receipt-qr-box">
+${state.receiptQrUrl ? `<img src="${state.receiptQrUrl}" alt="UPI QR Code" class="h-44 w-44 object-contain" data-testid="receipt-qr-img" />` : `<div class="h-44 w-44 flex items-center justify-center text-slate-600 text-xs">Generating QR...</div>`}
+</div>
+<p class="mt-2.5 text-xs font-mono text-slate-200">${esc(bill.upiId)} · Payable: <strong class="text-amber-300">₹${formatINR(payable)}</strong></p>
+</div>
+</div>
+<p class="rounded-xl border border-amber-400/25 bg-amber-500/10 px-4 py-2.5 text-center text-xs text-amber-100/90">This receipt is for personal use only and is not valid for government or official purposes.</p>
+</div>
+<div class="flex flex-wrap items-center justify-end gap-2.5 border-t border-white/15 bg-slate-950/75 px-6 py-4">
+<button type="button" data-action="close-receipt" class="rounded-xl border border-white/20 bg-white/10 hover:bg-white/20 px-4 py-2 text-sm font-semibold text-white transition cursor-pointer">Close</button>
+<button type="button" data-action="receipt-whatsapp" class="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 px-4 py-2 text-sm font-semibold text-white transition cursor-pointer">${iconHtml("share-2", "h-4 w-4")}<span>Share to WhatsApp</span></button>
+<button type="button" data-action="receipt-download" class="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 px-4 py-2 text-sm font-semibold text-white transition cursor-pointer">${iconHtml("download", "h-4 w-4")}<span>Download</span></button>
+<button type="button" data-action="receipt-print" class="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 px-4 py-2 text-sm font-bold text-slate-950 transition cursor-pointer">${iconHtml("printer", "h-4 w-4")}<span>Print / Save</span></button>
+</div>
+</div>
+</div>`;
+}
+function renderSessionConflictModal() {
+if (!state.sessionConflict) return "";
+return `
+<div role="alertdialog" aria-modal="true" aria-labelledby="session-conflict-title" aria-describedby="session-conflict-desc" data-testid="session-conflict-modal" class="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/85 backdrop-blur-md p-4">
+<div class="w-full max-w-md rounded-3xl border border-amber-400/40 bg-slate-900/98 text-white shadow-[0_28px_80px_rgba(0,0,0,0.85)] overflow-hidden">
+<div class="flex items-center gap-3 border-b border-white/15 bg-amber-500/15 px-6 py-4">
+<div class="h-10 w-10 rounded-2xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center shrink-0">${iconHtml("alert-triangle", "h-5 w-5 text-amber-300")}</div>
+<div>
+<h2 id="session-conflict-title" class="text-base font-extrabold text-white">Session Ended</h2>
+<p class="text-[11px] font-mono text-amber-200">Single-Device Security Alert · @${esc(state.sessionConflict.username)}</p>
+</div>
+</div>
+<div class="px-6 py-5 space-y-5">
+<p id="session-conflict-desc" class="text-sm leading-relaxed text-slate-200">You have been logged out because your account was logged into from another device.</p>
+<button type="button" data-action="conflict-ok" data-testid="session-conflict-ok-btn" class="w-full h-11 rounded-xl bg-[#007BFF] hover:bg-blue-500 text-sm font-bold text-white shadow-lg shadow-blue-600/30 cursor-pointer transition">OK</button>
+</div>
+</div>
+</div>`;
+}
+async function openReceiptModal(bill) {
+state.receiptBill = bill;
+state.receiptQrUrl = "";
+renderApp();
+const payable = bill.closingBalance > 0 ? bill.closingBalance : bill.grandTotalBilled;
+const uri = buildUpiPaymentUri({
+upiId: bill.upiId || "kirayahub@upi",
+upiName: bill.upiDisplayName || bill.propertyName,
+amount: payable,
+note: `${bill.flatName} ${bill.billingMonth} Rent`,
+});
+if (window.QRCode && typeof window.QRCode.toDataURL === "function") {
+try {
+const url = await window.QRCode.toDataURL(uri, {
+width: 240,
+margin: 2,
+color: { dark: "#0f172a", light: "#ffffff" },
+});
+if (state.receiptBill && state.receiptBill.id === bill.id) {
+state.receiptQrUrl = url;
+const box = document.getElementById("kh-receipt-qr-box");
+if (box) {
+box.innerHTML = `<img src="${url}" alt="UPI QR Code" class="h-44 w-44 object-contain" data-testid="receipt-qr-img" />`;
+}
+}
+} catch {}
+}
+}
+function updateUniqueIdUI() {
+const input = document.getElementById("renter-unique-id");
+const badge = document.getElementById("kh-uid-badge");
+const fb = document.getElementById("kh-uid-feedback-slot");
+const btn = document.getElementById("kh-add-renter-submit");
+if (!input || !badge || !fb || !btn) return;
+const st = state.uniqueIdStatus;
+input.classList.remove("kh-unique-id-taken", "border-red-500", "ring-1", "ring-red-500/40", "kh-unique-id-available", "border-emerald-500", "ring-emerald-500/40", "border-white/20");
+if (st === "taken") {
+input.classList.add("kh-unique-id-taken", "border-red-500", "ring-1", "ring-red-500/40");
+input.setAttribute("aria-invalid", "true");
+badge.innerHTML = `<span data-testid="unique-id-status-taken" aria-label="Unique ID already taken">❌</span>`;
+} else if (st === "available") {
+input.classList.add("kh-unique-id-available", "border-emerald-500", "ring-1", "ring-emerald-500/40");
+input.setAttribute("aria-invalid", "false");
+badge.innerHTML = `<span data-testid="unique-id-status-available" aria-label="Unique ID available">✅</span>`;
+} else if (st === "checking") {
+input.classList.add("border-white/20");
+input.setAttribute("aria-invalid", "false");
+badge.innerHTML = `<span data-testid="unique-id-status-checking" class="text-sky-400">⏳</span>`;
+} else {
+input.classList.add("border-white/20");
+input.setAttribute("aria-invalid", "false");
+badge.innerHTML = "";
+}
+if (state.uniqueIdFeedback) {
+const cls =
+st === "taken"
+? "border-red-500/50 bg-red-500/15 text-red-300"
+: st === "available"
+? "border-emerald-500/50 bg-emerald-500/15 text-emerald-300"
+: st === "error"
+? "border-amber-500/50 bg-amber-500/15 text-amber-200"
+: "border-sky-500/35 bg-sky-500/10 text-sky-200";
+const sym = st === "taken" ? `<span aria-hidden="true">❌</span>` : st === "available" ? `<span aria-hidden="true">✅</span>` : "";
+fb.innerHTML = `<div data-testid="unique-id-feedback" role="${st === "taken" || st === "error" ? "alert" : "status"}" class="flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold ${cls}">${sym}<span>${esc(state.uniqueIdFeedback)}</span></div>`;
+} else {
+fb.innerHTML = "";
+}
+btn.disabled = !canSubmitWithUniqueId({
+uniqueId: state.addRenterUniqueId,
+status: state.uniqueIdStatus,
+hasFlats: state.workspace.flats.length > 0,
+isSubmitting: state.submittingRenter,
+});
+}
+function triggerUniqueIdCheck(rawVal) {
+const cleaned = normalizeUniqueId(rawVal);
+state.addRenterUniqueId = cleaned;
+if (state.uniqueIdTimer) clearTimeout(state.uniqueIdTimer);
+state.uniqueIdReqSeq += 1;
+const seq = state.uniqueIdReqSeq;
+if (!cleaned) {
+state.uniqueIdStatus = "idle";
+state.uniqueIdFeedback = "";
+updateUniqueIdUI();
+return;
+}
+if (
+isUniqueIdTakenLocally(
+cleaned,
+state.workspace.flats,
+state.workspace.renterHistory,
+state.workspace.usedUniqueIds || []
+)
+) {
+state.uniqueIdStatus = "taken";
+state.uniqueIdFeedback = UNIQUE_ID_TAKEN_MESSAGE;
+updateUniqueIdUI();
+return;
+}
+state.uniqueIdStatus = "checking";
+state.uniqueIdFeedback = "Checking Unique ID in Google Sheet...";
+updateUniqueIdUI();
+state.uniqueIdTimer = setTimeout(async () => {
+const res = await checkUniqueIdAvailability(cleaned);
+if (state.uniqueIdReqSeq !== seq) return;
+if (!res.ok) {
+state.uniqueIdStatus = "error";
+state.uniqueIdFeedback = res.error || "Unable to check Unique ID right now. Please try again.";
+} else if (res.taken) {
+state.uniqueIdStatus = "taken";
+state.uniqueIdFeedback = UNIQUE_ID_TAKEN_MESSAGE;
+} else {
+state.uniqueIdStatus = "available";
+state.uniqueIdFeedback = UNIQUE_ID_AVAILABLE_MESSAGE;
+}
+updateUniqueIdUI();
+}, 350);
+}
+function renderApp() {
+const root = document.getElementById("root");
+if (!root) return;
+const resolvedTheme = getResolvedTheme();
+document.documentElement.dataset.theme = resolvedTheme;
+if (!state.session) {
+root.innerHTML = `${renderLoginScreen()}<div id="kh-toast-host"></div>`;
+renderToast();
+refreshIcons();
+return;
+}
+const pnl = computePortfolioPnL(state.workspace.bills, state.workspace.expenses);
+const bgUrl = state.backgroundConfig.imageUrl || DEFAULT_LUXURY_BG_URL;
+const activeFlat = state.selectedFlatId
+? state.workspace.flats.find((f) => f.id === state.selectedFlatId) || null
+: null;
+const activeProp = activeFlat
+? state.workspace.properties.find((p) => p.id === activeFlat.propertyId) || null
+: null;
+const mainHtml =
+activeFlat && activeProp
+? renderInsideFlatView(activeProp, activeFlat)
+: renderPropertyAndFlatView();
+root.innerHTML = `
+<div class="kh-app-shell relative min-h-screen w-full overflow-x-hidden ${resolvedTheme === "light" ? "theme-light text-slate-900" : "theme-dark text-white"}" data-theme="${resolvedTheme}" data-theme-preference="${state.activeTheme}">
+<div class="fixed inset-0 -z-20 bg-cover bg-center bg-no-repeat" style="background-image:url('${esc(bgUrl)}')" aria-hidden="true"></div>
+<div class="fixed inset-0 -z-10 ${resolvedTheme === "light" ? "bg-gradient-to-b from-white/75 via-slate-100/70 to-slate-200/80" : "bg-gradient-to-b from-slate-950/65 via-slate-950/55 to-slate-950/80"}" aria-hidden="true"></div>
+${renderTopHeader(pnl)}
+<main id="kh-main-content" class="mx-auto max-w-[1440px] px-4 sm:px-6 pt-5 pb-14">${mainHtml}</main>
+${renderHeaderModals()}
+${renderSettingsModal()}
+${renderReceiptModal()}
+${renderSessionConflictModal()}
+<div id="kh-toast-host"></div>
+</div>`;
+renderToast();
+refreshIcons();
+const propBar = document.getElementById("kh-property-scroll-bar");
+if (propBar) {
+propBar.addEventListener(
+"wheel",
+(ev) => {
+if (propBar.scrollWidth <= propBar.clientWidth) return;
+if (Math.abs(ev.deltaY) >= Math.abs(ev.deltaX) && ev.deltaY !== 0) {
+ev.preventDefault();
+propBar.scrollLeft += ev.deltaY;
+}
+},
+{ passive: false }
+);
+}
+if (state.headerModal === "addRenter") updateUniqueIdUI();
+}
+/* ============================================================================
+* GLOBAL EVENT DELEGATION (CLICK / INPUT / CHANGE / SUBMIT / KEYDOWN)
+* ========================================================================== */
+document.addEventListener("click", async (e) => {
+const target = e.target;
+if (!(target instanceof Element)) return;
+// Close plus dropdown on outside click
+if (state.plusMenuOpen && !target.closest("#kh-plus-menu-wrap")) {
+state.plusMenuOpen = false;
+renderApp();
+return;
+}
+// Login eye toggle
+if (target.closest("#kh-login-eye")) {
+state.loginShowPassword = !state.loginShowPassword;
+const inp = document.getElementById("kh-password");
+if (inp) inp.type = state.loginShowPassword ? "text" : "password";
+return;
+}
+// Property select
+const propBtn = target.closest("[data-select-property]");
+if (propBtn) {
+state.selectedPropertyId = propBtn.getAttribute("data-select-property");
+state.selectedFlatId = null;
+renderApp();
+return;
+}
+// Flat card select
+const flatBtn = target.closest("[data-select-flat]");
+if (flatBtn) {
+const fid = flatBtn.getAttribute("data-select-flat");
+const flat = state.workspace.flats.find((f) => f.id === fid);
+if (flat) {
+state.selectedPropertyId = flat.propertyId;
+state.selectedFlatId = flat.id;
+state.flatActiveTab = "calculation";
+state.editingBill = null;
+state.calcDraft = null;
+state.profileDraft = null;
+renderApp();
+}
+return;
+}
+// Inside-flat tab switch
+const tabBtn = target.closest("[data-flat-tab]");
+if (tabBtn) {
+state.flatActiveTab = tabBtn.getAttribute("data-flat-tab");
+renderApp();
+return;
+}
+// Open header modal
+const openModalBtn = target.closest("[data-open-modal]");
+if (openModalBtn) {
+const modal = openModalBtn.getAttribute("data-open-modal");
+state.plusMenuOpen = false;
+state.headerModal = modal;
+state.profilePanel = null;
+state.profileFormError = null;
+if (modal === "addRenter") {
+state.addRenterUniqueId = "";
+state.uniqueIdStatus = "idle";
+state.uniqueIdFeedback = "";
+}
+renderApp();
+return;
+}
+// Open receipt
+const recBtn = target.closest("[data-open-receipt]");
+if (recBtn) {
+const bid = recBtn.getAttribute("data-open-receipt");
+const bill = state.workspace.bills.find((b) => b.id === bid);
+if (bill) openReceiptModal(bill);
+return;
+}
+// Toggle meter prev editable
+const prevBtn = target.closest("[data-toggle-prev]");
+if (prevBtn) {
+const which = prevBtn.getAttribute("data-toggle-prev");
+if (which === "elec") state.calcElecPrevEditable = !state.calcElecPrevEditable;
+if (which === "png") state.calcPngPrevEditable = !state.calcPngPrevEditable;
+if (which === "water") state.calcWaterPrevEditable = !state.calcWaterPrevEditable;
+renderApp();
+return;
+}
+// Remove split installment
+const remInst = target.closest("[data-remove-inst]");
+if (remInst && state.calcDraft) {
+const id = remInst.getAttribute("data-remove-inst");
+state.calcDraft.installments = state.calcDraft.installments.filter((i) => i.id !== id);
+state.calcDraft.totalPaid = sumSplitInstallments(state.calcDraft.installments);
+renderApp();
+return;
+}
+// Profile payment mode toggle
+const profMode = target.closest("[data-prof-mode]");
+if (profMode && state.profileDraft) {
+state.profileDraft.rentPaymentMode = profMode.getAttribute("data-prof-mode");
+renderApp();
+return;
+}
+// BHK stepper
+const bhkStep = target.closest("[data-bhk-step]");
+if (bhkStep && state.profileDraft) {
+const [key, deltaStr] = bhkStep.getAttribute("data-bhk-step").split(":");
+const delta = Number(deltaStr);
+state.profileDraft.bhk[key] = Math.max(0, Number(state.profileDraft.bhk[key] || 0) + delta);
+renderApp();
+return;
+}
+// Remove family member
+const remFm = target.closest("[data-remove-fm]");
+if (remFm && state.profileDraft) {
+const id = remFm.getAttribute("data-remove-fm");
+state.profileDraft.familyMembers = (state.profileDraft.familyMembers || []).filter((m) => m.id !== id);
+state.profileDraft.totalFamilyMembers = Math.max(1, state.profileDraft.familyMembers.length + 1);
+renderApp();
+return;
+}
+// Zoom photo
+const zoomBtn = target.closest("[data-zoom-url]");
+if (zoomBtn) {
+state.profileZoomPhoto = {
+url: zoomBtn.getAttribute("data-zoom-url"),
+title: zoomBtn.getAttribute("data-zoom-title") || "Document",
+};
+renderApp();
+return;
+}
+// Renter history expand / view
+const rhExp = target.closest("[data-rh-expand]");
+if (rhExp) {
+const id = rhExp.getAttribute("data-rh-expand");
+state.rhExpandedId = state.rhExpandedId === id ? null : id;
+renderApp();
+return;
+}
+const rhView = target.closest("[data-rh-view]");
+if (rhView) {
+const id = rhView.getAttribute("data-rh-view");
+const flat = state.workspace.flats.find((f) => f.id === state.selectedFlatId);
+const prop = flat ? state.workspace.properties.find((p) => p.id === flat.propertyId) : null;
+if (flat && (id === `live_${flat.id}` || id === `active_${flat.id}`)) {
+state.rhViewingProfile = {
+id,
+flatId: flat.id,
+flatName: flat.flatName,
+propertyName: prop?.name || "",
+status: "Active",
+...flat,
+};
+} else {
+state.rhViewingProfile = state.workspace.renterHistory.find((h) => h.id === id) || null;
+}
+renderApp();
+return;
+}
+// Graph mode / bill select
+const gm = target.closest("[data-graph-mode]");
+if (gm) {
+state.graphMode = gm.getAttribute("data-graph-mode");
+renderApp();
+return;
+}
+const gb = target.closest("[data-graph-bill]");
+if (gb) {
+state.graphSelectedId = gb.getAttribute("data-graph-bill");
+renderApp();
+return;
+}
+// Admin profile inline panel toggle
+const ppBtn = target.closest("[data-profile-panel]");
+if (ppBtn) {
+const next = ppBtn.getAttribute("data-profile-panel") || null;
+state.profileFormError = null;
+state.profilePanel = state.profilePanel === next ? null : next;
+renderApp();
+return;
+}
+// Theme switch
+const themeBtn = target.closest("[data-theme-option]");
+if (themeBtn) {
+handleChangeTheme(themeBtn.getAttribute("data-theme-option"));
+return;
+}
+// Settings tab / role filter / drive interval / user & bill actions
+const stBtn = target.closest("[data-settings-tab]");
+if (stBtn) {
+state.settingsTab = stBtn.getAttribute("data-settings-tab");
+if (state.settingsTab === "backgroundPhoto") {
+state.draftBgUrl = state.backgroundConfig.imageUrl;
+state.draftBgName = state.backgroundConfig.fileName;
+}
+renderApp();
+return;
+}
+const rfBtn = target.closest("[data-reg-role]");
+if (rfBtn) {
+state.registerRoleFilter = rfBtn.getAttribute("data-reg-role");
+renderApp();
+return;
+}
+const euBtn = target.closest("[data-edit-user]");
+if (euBtn) {
+const uid = euBtn.getAttribute("data-edit-user");
+const u = state.users.find((x) => x.id === uid);
+state.editingUser = u ? { ...u } : null;
+renderApp();
+return;
+}
+const tbBtn = target.closest("[data-toggle-block]");
+if (tbBtn) {
+const uid = tbBtn.getAttribute("data-toggle-block");
+const u = state.users.find((x) => x.id === uid);
+if (u) {
+const nextBlocked = !u.isBlocked;
+state.users = state.users.map((x) => (x.id === uid ? { ...x, isBlocked: nextBlocked } : x));
+saveLocalFallback(STORAGE_KEYS.LOCAL_USERS, state.users);
+await updateFirebaseUser(uid, { isBlocked: nextBlocked });
+showToast(nextBlocked ? "User blocked in Firebase." : "User unblocked in Firebase.");
+renderApp();
+}
+return;
+}
+const duBtn = target.closest("[data-delete-user]");
+if (duBtn) {
+const uid = duBtn.getAttribute("data-delete-user");
+state.users = state.users.filter((x) => x.id !== uid);
+saveLocalFallback(STORAGE_KEYS.LOCAL_USERS, state.users);
+await deleteFirebaseUser(uid);
+showToast("User permanently deleted from Firebase Firestore.");
+renderApp();
+return;
+}
+const ebBtn = target.closest("[data-edit-bill]");
+if (ebBtn) {
+const bid = ebBtn.getAttribute("data-edit-bill");
+const bill = state.workspace.bills.find((b) => b.id === bid);
+if (bill) {
+state.settingsOpen = false;
+state.selectedPropertyId = bill.propertyId;
+state.selectedFlatId = bill.flatId;
+state.flatActiveTab = "calculation";
+state.editingBill = bill;
+state.calcDraft = null;
+renderApp();
+}
+return;
+}
+const dbBtn = target.closest("[data-delete-bill]");
+if (dbBtn) {
+const bid = dbBtn.getAttribute("data-delete-bill");
+commitWorkspace((prev) => ({ ...prev, bills: prev.bills.filter((b) => b.id !== bid) }), "delete_bill", { billId: bid });
+showToast("Bill deleted from Apps Script ledger.");
+return;
+}
+const deBtn = target.closest("[data-delete-expense]");
+if (deBtn) {
+const eid = deBtn.getAttribute("data-delete-expense");
+commitWorkspace((prev) => ({ ...prev, expenses: prev.expenses.filter((x) => x.id !== eid) }), "delete_expense", { expenseId: eid });
+showToast("Expense removed & Live P&L recalculated.");
+return;
+}
+const diBtn = target.closest("[data-drive-interval]");
+if (diBtn) {
+const sec = Number(diBtn.getAttribute("data-drive-interval"));
+state.driveMonitorIntervalSec = sec === 15 || sec === 60 ? sec : 30;
+saveLocalFallback(STORAGE_KEYS.DRIVE_MONITOR_PREFS, { enabled: state.driveMonitorEnabled, intervalSec: state.driveMonitorIntervalSec });
+if (state.driveIntervalHandle) clearInterval(state.driveIntervalHandle);
+if (state.driveMonitorEnabled) {
+state.driveIntervalHandle = setInterval(() => {
+if (state.session && state.driveMonitorEnabled) runDriveMonitorScan(false);
+}, state.driveMonitorIntervalSec * 1000);
+}
+showToast(`Drive Auto-Sync interval set to every ${state.driveMonitorIntervalSec} seconds.`);
+renderApp();
+return;
+}
+// Generic named actions
+const actionEl = target.closest("[data-action]");
+if (!actionEl) return;
+const action = actionEl.getAttribute("data-action");
+if (action === "brand-home" || action === "back-to-flats") {
+state.selectedFlatId = null;
+state.editingBill = null;
+state.calcDraft = null;
+state.profileDraft = null;
+renderApp();
+} else if (action === "open-search") {
+state.searchOpen = true;
+renderApp();
+setTimeout(() => document.getElementById("kh-header-search-input")?.focus(), 20);
+} else if (action === "close-search") {
+state.searchOpen = false;
+state.searchQuery = "";
+renderApp();
+} else if (action === "toggle-plus-menu") {
+state.plusMenuOpen = !state.plusMenuOpen;
+renderApp();
+} else if (action === "open-settings") {
+state.settingsOpen = true;
+state.draftBgUrl = state.backgroundConfig.imageUrl;
+state.draftBgName = state.backgroundConfig.fileName;
+renderApp();
+} else if (action === "close-settings") {
+state.settingsOpen = false;
+renderApp();
+} else if (action === "close-header-modal") {
+state.headerModal = null;
+renderApp();
+} else if (action === "close-receipt") {
+state.receiptBill = null;
+renderApp();
+} else if (action === "logout") {
+await handleLogout();
+} else if (action === "conflict-ok") {
+handleConflictLogout();
+} else if (action === "cancel-edit-bill") {
+state.editingBill = null;
+state.calcDraft = null;
+renderApp();
+} else if (action === "toggle-edit-rent") {
+state.calcEditingBaseRent = !state.calcEditingBaseRent;
+renderApp();
+} else if (action === "auto-late-fee" && state.calcDraft) {
+const res = calculateAutoLateFee(state.calcDraft.billingDate, 5, 100, Number(state.calcDraft.baseRent) || 0);
+state.calcDraft.lateFeeAmount = res.fee;
+showToast(res.daysLate > 0 ? `Auto Late Fee applied: ₹${formatINR(res.fee)} (${res.daysLate} days late).` : "No late fee — billing date is within grace period.");
+renderApp();
+} else if (action === "open-split-modal") {
+state.calcSplitModalOpen = true;
+renderApp();
+} else if (action === "close-split-modal") {
+state.calcSplitModalOpen = false;
+renderApp();
+} else if (action === "add-installment" && state.calcDraft) {
+const amt = Number(document.getElementById("kh-inst-amt")?.value || 0);
+if (amt > 0) {
+state.calcDraft.installments.push({
+id: `inst_${Date.now()}`,
+amount: amt,
+mode: document.getElementById("kh-inst-mode")?.value || "UPI",
+date: document.getElementById("kh-inst-date")?.value || new Date().toISOString().slice(0, 10),
+note: (document.getElementById("kh-inst-note")?.value || "").trim(),
+});
+state.calcDraft.totalPaid = sumSplitInstallments(state.calcDraft.installments);
+state.calcDraft.paymentMode = "Split";
+renderApp();
+}
+} else if (action === "open-family-modal") {
+state.profileFamilyModalOpen = true;
+renderApp();
+} else if (action === "close-family-modal") {
+state.profileFamilyModalOpen = false;
+renderApp();
+} else if (action === "add-family-member" && state.profileDraft) {
+const name = (document.getElementById("kh-fm-name")?.value || "").trim();
+if (name) {
+state.profileDraft.familyMembers = [
+...(state.profileDraft.familyMembers || []),
+{
+id: `fm_${Date.now()}`,
+name,
+relation: (document.getElementById("kh-fm-rel")?.value || "").trim() || "Family",
+age: (document.getElementById("kh-fm-age")?.value || "").trim(),
+mobile: (document.getElementById("kh-fm-mob")?.value || "").trim(),
+aadhaar: (document.getElementById("kh-fm-aadhaar")?.value || "").trim(),
+},
+];
+state.profileDraft.totalFamilyMembers = state.profileDraft.familyMembers.length + 1;
+renderApp();
+}
+} else if (action === "open-shift-modal") {
+state.profileShiftModalOpen = true;
+renderApp();
+} else if (action === "close-shift-modal") {
+state.profileShiftModalOpen = false;
+renderApp();
+} else if (action === "confirm-shift-flat" && state.selectedFlatId) {
+const targetId = document.getElementById("kh-shift-target")?.value;
+const src = state.workspace.flats.find((f) => f.id === state.selectedFlatId);
+const dst = state.workspace.flats.find((f) => f.id === targetId);
+if (src && dst) {
+const shiftedTarget = {
+...dst,
+renterName: src.renterName,
+renterId: src.renterId,
+uniqueId: src.uniqueId || src.renterId,
+aadhaarNumber: src.aadhaarNumber,
+mobileNumber: src.mobileNumber,
+altMobileNumber: src.altMobileNumber,
+address: src.address,
+rentPaymentMode: src.rentPaymentMode,
+totalFamilyMembers: src.totalFamilyMembers,
+familyMembers: src.familyMembers,
+renterStatus: "Active",
+joinDate: src.joinDate,
+endDate: "",
+renterPhotoUrl: src.renterPhotoUrl,
+aadhaarFrontUrl: src.aadhaarFrontUrl,
+aadhaarBackUrl: src.aadhaarBackUrl,
+};
+const vacatedSrc = {
+...src,
+renterName: "",
+renterId: "",
+uniqueId: "",
+aadhaarNumber: "",
+mobileNumber: "",
+altMobileNumber: "",
+address: "",
+totalFamilyMembers: 0,
+familyMembers: [],
+renterStatus: "Left",
+endDate: new Date().toISOString().slice(0, 10),
+renterPhotoUrl: "",
+aadhaarFrontUrl: "",
+aadhaarBackUrl: "",
+};
+state.profileShiftModalOpen = false;
+state.selectedFlatId = dst.id;
+state.selectedPropertyId = dst.propertyId;
+state.profileDraft = null;
+commitWorkspace(
+(prev) => ({ ...prev, flats: prev.flats.map((f) => (f.id === src.id ? vacatedSrc : f.id === dst.id ? shiftedTarget : f)) }),
+"shift_flat",
+{ sourceFlat: vacatedSrc, targetFlat: shiftedTarget }
+);
+showToast(`Tenant shifted from ${src.flatName} to ${dst.flatName}.`);
+}
+} else if (action === "save-renter-profile" || action === "save-utility-rates" || action === "save-bhk" || action === "save-checklist") {
+const flat = state.workspace.flats.find((f) => f.id === state.selectedFlatId);
+const prop = flat ? state.workspace.properties.find((p) => p.id === flat.propertyId) : null;
+if (flat && state.profileDraft) {
+const d = state.profileDraft;
+const updatedFlat = {
+...flat,
+renterName: d.renterName,
+mobileNumber: d.mobileNumber,
+altMobileNumber: d.altMobileNumber,
+aadhaarNumber: d.aadhaarNumber,
+address: d.address,
+rentPaymentMode: d.rentPaymentMode,
+totalFamilyMembers: d.totalFamilyMembers,
+familyMembers: d.familyMembers,
+renterStatus: d.renterStatus,
+joinDate: d.joinDate,
+endDate: d.endDate,
+renterPhotoUrl: d.renterPhotoUrl,
+aadhaarFrontUrl: d.aadhaarFrontUrl,
+aadhaarBackUrl: d.aadhaarBackUrl,
+rentAmount: Number(d.rentAmount) || 0,
+flatName: (d.flatName || flat.flatName || "").trim() || flat.flatName,
+pngNumber: d.pngNumber,
+pngMeterNumber: d.pngMeterNumber,
+pngFixedRate: Number(d.pngFixedRate) || 0,
+waterNumber: d.waterNumber,
+waterMeterNumber: d.waterMeterNumber,
+waterFixedRate: Number(d.waterFixedRate) || 0,
+electricityMeterNumber: d.electricityMeterNumber,
+electricityFixedRate: Number(d.electricityFixedRate) || 0,
+bhk: d.bhk,
+checklist: d.checklist,
+};
+const updatedProp = prop ? { ...prop, address: d.propAddress, upiId: d.propUpiId, upiDisplayName: d.propUpiName, ownerPhone: d.propPhone } : null;
+commitWorkspace(
+(prev) => ({
+...prev,
+flats: prev.flats.map((f) => (f.id === flat.id ? updatedFlat : f)),
+properties: updatedProp ? prev.properties.map((p) => (p.id === updatedProp.id ? updatedProp : p)) : prev.properties,
+}),
+"save_flat",
+{ flat: updatedFlat, property: updatedProp }
+);
+showToast(
+action === "save-renter-profile"
+? "Renter profile updated & synced."
+: action === "save-utility-rates"
+? "Utility rates & Property UPI details saved."
+: action === "save-bhk"
+? "BHK configuration updated."
+: "Move-in / Move-out checklist saved."
+);
+}
+} else if (action === "close-zoom") {
+state.profileZoomPhoto = null;
+renderApp();
+} else if (action === "close-rh-view") {
+state.rhViewingProfile = null;
+renderApp();
+} else if (action === "sync-drive-now") {
+await runDriveMonitorScan(true);
+} else if (action === "toggle-drive-monitor") {
+state.driveMonitorEnabled = !state.driveMonitorEnabled;
+saveLocalFallback(STORAGE_KEYS.DRIVE_MONITOR_PREFS, { enabled: state.driveMonitorEnabled, intervalSec: state.driveMonitorIntervalSec });
+if (state.driveIntervalHandle) { clearInterval(state.driveIntervalHandle); state.driveIntervalHandle = null; }
+if (state.driveMonitorEnabled) {
+runDriveMonitorScan(false);
+state.driveIntervalHandle = setInterval(() => {
+if (state.session && state.driveMonitorEnabled) runDriveMonitorScan(false);
+}, state.driveMonitorIntervalSec * 1000);
+showToast(`Google Drive Auto-Sync Monitor active (every ${state.driveMonitorIntervalSec}s).`);
+} else {
+showToast("Google Drive Auto-Sync Monitor paused.");
+}
+renderApp();
+} else if (action === "mark-messages-read") {
+commitWorkspace((prev) => ({ ...prev, messages: prev.messages.map((m) => ({ ...m, read: true })) }));
+} else if (action === "mark-notifs-read") {
+commitWorkspace((prev) => ({ ...prev, notifications: prev.notifications.map((n) => ({ ...n, read: true })) }));
+} else if (action === "close-edit-user") {
+state.editingUser = null;
+renderApp();
+} else if (action === "save-edit-user" && state.editingUser) {
+const name = document.getElementById("kh-eu-name")?.value || state.editingUser.name;
+const password = document.getElementById("kh-eu-pass")?.value || state.editingUser.password;
+const role = document.getElementById("kh-eu-role")?.value || state.editingUser.role;
+const id = state.editingUser.id;
+state.users = state.users.map((u) => (u.id === id ? { ...u, name, password, role } : u));
+saveLocalFallback(STORAGE_KEYS.LOCAL_USERS, state.users);
+await updateFirebaseUser(id, { name, password, role });
+state.editingUser = null;
+showToast("User record updated in Firebase.");
+renderApp();
+} else if (action === "reset-bg") {
+const cfg = { imageUrl: DEFAULT_LUXURY_BG_URL, fileName: "luxury_modern_house_hd.jpg", locked: true, updatedAtMs: Date.now(), updatedBy: state.session?.name || "Admin" };
+state.backgroundConfig = cfg;
+state.draftBgUrl = cfg.imageUrl;
+state.draftBgName = cfg.fileName;
+await saveFirebaseBackground(cfg);
+showToast("Custom background deleted — restored default HD house background.");
+renderApp();
+} else if (action === "save-bg") {
+const cfg = { imageUrl: state.draftBgUrl || DEFAULT_LUXURY_BG_URL, fileName: state.draftBgName || "custom_bg.jpg", locked: true, updatedAtMs: Date.now(), updatedBy: state.session?.name || "Admin" };
+state.backgroundConfig = cfg;
+await saveFirebaseBackground(cfg);
+showToast("HD Home Background saved to Firebase & applied.");
+renderApp();
+} else if (action === "ask-del-prop") {
+state.confirmDeleteType = "property";
+renderApp();
+} else if (action === "ask-del-flat") {
+state.confirmDeleteType = "flat";
+renderApp();
+} else if (action === "ask-reset-sheet") {
+state.confirmDeleteType = "resetSheet";
+renderApp();
+} else if (action === "cancel-del") {
+state.confirmDeleteType = null;
+renderApp();
+} else if (action === "confirm-del-prop" && state.deletePropId) {
+const pid = state.deletePropId;
+state.deletePropId = "";
+state.confirmDeleteType = null;
+if (state.selectedPropertyId === pid) { state.selectedPropertyId = null; state.selectedFlatId = null; }
+commitWorkspace((prev) => ({
+...prev,
+properties: prev.properties.filter((p) => p.id !== pid),
+flats: prev.flats.filter((f) => f.propertyId !== pid),
+bills: prev.bills.filter((b) => b.propertyId !== pid),
+}), "delete_property", { propertyId: pid });
+showToast("Property, all flats & bills permanently deleted.");
+} else if (action === "confirm-del-flat" && state.deleteFlatId) {
+const fid = state.deleteFlatId;
+state.deleteFlatId = "";
+state.confirmDeleteType = null;
+if (state.selectedFlatId === fid) state.selectedFlatId = null;
+commitWorkspace((prev) => ({
+...prev,
+flats: prev.flats.filter((f) => f.id !== fid),
+bills: prev.bills.filter((b) => b.flatId !== fid),
+}), "delete_flat", { flatId: fid });
+showToast("Flat unit permanently deleted.");
+} else if (action === "confirm-reset-sheet") {
+state.confirmDeleteType = null;
+const res = await callAppsScript("reset_and_rebuild_sheet");
+state.workspace = { ...EMPTY_WORKSPACE };
+state.selectedPropertyId = null;
+state.selectedFlatId = null;
+saveLocalFallback(STORAGE_KEYS.LOCAL_APPS_SCRIPT_STATE, state.workspace);
+showToast(res.ok ? "Google Sheet cleared & all 7 KirayaHub tables rebuilt." : `Local data cleared. (${res.error || "Apps Script offline"})`);
+renderApp();
+} else if (action === "receipt-whatsapp" && state.receiptBill) {
+const b = state.receiptBill;
+const lines = [
+`*KirayaHub Rent Receipt — ${b.billingMonth}*`,
+`Property: ${b.propertyName} (${b.flatName})`,
+`Tenant: ${b.renterName}`,
+`Base Rent: ₹${formatINR(b.baseRent)}`,
+`Electricity: ₹${formatINR(b.electricity?.charge)} (${b.electricity?.units || 0} u)`,
+`PNG Gas: ₹${formatINR(b.pngGas?.charge)} (${b.pngGas?.units || 0} u)`,
+`Water: ₹${formatINR(b.water?.charge)} (${b.water?.units || 0} u)`,
+`Grand Total: ₹${formatINR(b.grandTotalBilled)}`,
+`Paid: ₹${formatINR(b.totalAmountPaid)}`,
+`Status: ${b.closingBalance > 0 ? `Pending ₹${formatINR(b.closingBalance)}` : "Fully Paid (₹0 Due)"}`,
+`Pay via UPI: ${b.upiId} (${b.upiDisplayName})`,
+];
+const a = document.createElement("a");
+a.href = `https://wa.me/?text=${encodeURIComponent(lines.join("\n"))}`;
+a.target = "_blank";
+a.rel = "noopener noreferrer";
+a.click();
+} else if (action === "receipt-download" && state.receiptBill) {
+const b = state.receiptBill;
+const payable = b.closingBalance > 0 ? b.closingBalance : b.grandTotalBilled;
+const html = `<!doctype html><html><head><meta charset="utf-8"><title>KirayaHub Receipt - ${esc(b.flatName)} ${esc(b.billingMonth)}</title><style>body{font-family:system-ui,sans-serif;padding:28px;color:#0f172a;max-width:680px;margin:auto}table{width:100%;border-collapse:collapse;margin:16px 0}th,td{border:1px solid #cbd5e1;padding:8px 10px;text-align:left}.right{text-align:right}.qr{text-align:center;margin:20px 0}.disc{font-size:12px;color:#475569;margin-top:16px;text-align:center}</style></head><body><h2>KirayaHub — Monthly Rent & Utility Receipt</h2><p><strong>${esc(b.propertyName)}</strong> · ${esc(b.flatName)} · ${esc(b.billingMonth)}</p><p>Tenant: <strong>${esc(b.renterName)}</strong> | Billing Date: ${esc(b.billingDate)}</p><table><tr><th>Item</th><th class="right">Amount (₹)</th></tr><tr><td>Base Rent</td><td class="right">₹${formatINR(b.baseRent)}</td></tr><tr><td>Electricity (${b.electricity?.units || 0} units @ ₹${b.electricity?.ratePerUnit || 0})</td><td class="right">₹${formatINR(b.electricity?.charge)}</td></tr><tr><td>PNG Gas (${b.pngGas?.units || 0} units @ ₹${b.pngGas?.ratePerUnit || 0})</td><td class="right">₹${formatINR(b.pngGas?.charge)}</td></tr><tr><td>Water (${b.water?.units || 0} units @ ₹${b.water?.ratePerUnit || 0})</td><td class="right">₹${formatINR(b.water?.charge)}</td></tr><tr><th>Grand Total Billed</th><th class="right">₹${formatINR(b.grandTotalBilled)}</th></tr><tr><td>Total Paid (${esc(b.paymentMode)})</td><td class="right">₹${formatINR(b.totalAmountPaid)}</td></tr><tr><th>Balance Status</th><th class="right">${b.closingBalance > 0 ? `Due ₹${formatINR(b.closingBalance)}` : "Fully Paid (₹0 Due)"}</th></tr></table><p>Pay UPI Name: <strong>${esc(b.upiDisplayName)}</strong> | Contact: ${esc(b.ownerPhone)} | Pay via UPI: <strong>${esc(b.upiId)}</strong></p>${state.receiptQrUrl ? `<div class="qr"><img src="${state.receiptQrUrl}" width="200" height="200"/><p>Scan QR Code to Pay via UPI — ${esc(b.upiId)} (₹${formatINR(payable)})</p></div>` : ""}<p class="disc">This receipt is for personal use only and is not valid for government or official purposes.</p></body></html>`;
+const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+const url = URL.createObjectURL(blob);
+const a = document.createElement("a");
+a.href = url;
+a.download = `KirayaHub_Receipt_${String(b.flatName).replace(/\s+/g, "_")}_${b.billingMonthKey}.html`;
+a.click();
+setTimeout(() => URL.revokeObjectURL(url), 1000);
+} else if (action === "receipt-print") {
+window.print();
+}
+});
+document.addEventListener("input", (e) => {
+const el = e.target;
+if (!(el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement)) return;
+// Login inputs + instant auto-login on verified admin credential match
+if (el.id === "kh-username" || el.id === "kh-password") {
+if (el.id === "kh-username") state.loginUsername = el.value;
+if (el.id === "kh-password") state.loginPassword = el.value;
+state.loginError = null;
+const errSlot = document.getElementById("kh-login-error-slot");
+if (errSlot) errSlot.innerHTML = "";
+if (!state.loginVerifying && state.loginUsername.trim() && state.loginPassword) {
+const check = evaluateAdminLogin(state.users, state.loginUsername, state.loginPassword);
+if (check.allowed) handleLogin(state.loginUsername, state.loginPassword);
+}
+return;
+}
+// Header global search (re-renders only #kh-main-content to preserve focus!)
+if (el.id === "kh-header-search-input") {
+state.searchQuery = el.value;
+const main = document.getElementById("kh-main-content");
+if (main && !state.selectedFlatId) {
+main.innerHTML = renderPropertyAndFlatView();
+refreshIcons();
+}
+return;
+}
+// Add Renter Unique ID real-time check
+if (el.id === "renter-unique-id") {
+const digits = normalizeUniqueId(el.value);
+if (el.value !== digits) el.value = digits;
+triggerUniqueIdCheck(digits);
+return;
+}
+// Calculation live fields (update draft without losing focus, re-render on change or targeted fields)
+const calcField = el.getAttribute("data-calc-field");
+if (calcField && state.calcDraft) {
+state.calcDraft[calcField] = el.value;
+if (calcField === "billingMonthKey") {
+state.calcDraft.billingMonth = formatMonthLabel(el.value);
+}
+return;
+}
+// Profile draft fields
+const profField = el.getAttribute("data-prof-field");
+if (profField && state.profileDraft) {
+state.profileDraft[profField] = el.value;
+return;
+}
+const bhkField = el.getAttribute("data-bhk-field");
+if (bhkField && state.profileDraft) {
+state.profileDraft.bhk[bhkField] = el.value;
+return;
+}
+const chkField = el.getAttribute("data-chk-field");
+if (chkField && state.profileDraft) {
+state.profileDraft.checklist[chkField] = el.type === "number" ? Number(el.value) || 0 : el.value;
+return;
+}
+// Search inputs in tabs/modals
+if (el.id === "kh-rh-search") {
+state.rhSearch = el.value;
+const main = document.getElementById("kh-main-content");
+const flat = state.workspace.flats.find((f) => f.id === state.selectedFlatId);
+const prop = flat ? state.workspace.properties.find((p) => p.id === flat.propertyId) : null;
+if (main && flat && prop) {
+const pos = el.selectionStart;
+main.innerHTML = renderInsideFlatView(prop, flat);
+refreshIcons();
+const nextEl = document.getElementById("kh-rh-search");
+if (nextEl) { nextEl.focus(); nextEl.setSelectionRange(pos, pos); }
+}
+return;
+}
+if (el.id === "kh-reg-search") {
+state.registerUserSearch = el.value;
+const pos = el.selectionStart;
+renderApp();
+const nextEl = document.getElementById("kh-reg-search");
+if (nextEl) { nextEl.focus(); nextEl.setSelectionRange(pos, pos); }
+return;
+}
+if (el.id === "kh-bill-search") {
+state.billSearch = el.value;
+const pos = el.selectionStart;
+renderApp();
+const nextEl = document.getElementById("kh-bill-search");
+if (nextEl) { nextEl.focus(); nextEl.setSelectionRange(pos, pos); }
+}
+});
+document.addEventListener("change", async (e) => {
+const el = e.target;
+if (!(el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement)) return;
+// Recompute calculation totals cleanly when a calc field finishes changing
+if (el.hasAttribute("data-calc-field")) {
+renderApp();
+return;
+}
+// Edit property dropdown switch
+if (el.id === "kh-edit-prop-select") {
+state.editPropSelectedId = el.value;
+renderApp();
+return;
+}
+// Delete Center dropdowns
+if (el.id === "kh-del-prop-select") {
+state.deletePropId = el.value;
+state.confirmDeleteType = null;
+renderApp();
+return;
+}
+if (el.id === "kh-del-flat-select") {
+state.deleteFlatId = el.value;
+state.confirmDeleteType = null;
+renderApp();
+return;
+}
+// Background photo upload
+if (el.id === "kh-bg-upload" && el.files?.[0]) {
+const f = el.files[0];
+state.draftBgUrl = await readFileAsDataUrl(f);
+state.draftBgName = f.name;
+renderApp();
+return;
+}
+// Meter photo upload -> Google Drive
+const meterUpload = el.getAttribute("data-meter-upload");
+if (meterUpload && el.files?.[0] && state.calcDraft) {
+const file = el.files[0];
+showToast(`Uploading ${meterUpload} meter photo to Google Drive...`);
+const res = await uploadImageViaAppsScript({
+file,
+category: "meter_reading",
+flatId: state.selectedFlatId || "flat",
+label: `${meterUpload}_${state.calcDraft.billingMonthKey}`,
+});
+if (meterUpload === "elec" || meterUpload === "electricity") state.calcDraft.elecPhoto = res.url;
+if (meterUpload === "png") state.calcDraft.pngPhoto = res.url;
+if (meterUpload === "water") state.calcDraft.waterPhoto = res.url;
+showToast(res.syncedToDrive ? "Meter photo uploaded to Google Drive." : "Meter photo attached locally.");
+renderApp();
+return;
+}
+// Profile KYC doc upload -> Google Drive + Firestore sync
+const docUpload = el.getAttribute("data-doc-upload");
+if (docUpload && el.files?.[0] && state.profileDraft) {
+const file = el.files[0];
+const flat = state.workspace.flats.find((f) => f.id === state.selectedFlatId);
+const prop = flat ? state.workspace.properties.find((p) => p.id === flat.propertyId) : null;
+const urlField = docUpload === "aadhaarFront" || docUpload === "aadhaarFrontUrl" ? "aadhaarFrontUrl" : docUpload === "aadhaarBack" || docUpload === "aadhaarBackUrl" ? "aadhaarBackUrl" : "renterPhotoUrl";
+const slotName = urlField === "aadhaarFrontUrl" ? "aadhaarFront" : urlField === "aadhaarBackUrl" ? "aadhaarBack" : "renterPhoto";
+showToast("Uploading KYC document to Google Drive...");
+const res = await uploadImageViaAppsScript({
+file,
+category: "kyc",
+flatId: flat?.id || "flat",
+label: `${flat?.uniqueId || flat?.renterId || flat?.flatName || "renter"}_${slotName}`,
+});
+state.profileDraft[urlField] = res.url;
+if (flat) {
+const changes = { [urlField]: res.url };
+const updatedFlat = { ...flat, ...changes };
+commitWorkspace((prev) => ({ ...prev, flats: prev.flats.map((f) => (f.id === flat.id ? updatedFlat : f)) }), "save_flat", { flat: updatedFlat });
+await syncRenterDocumentUrlsToFirestore(
+{
+flatId: flat.id,
+flatName: flat.flatName,
+propertyId: flat.propertyId,
+uniqueId: flat.uniqueId || flat.renterId || "",
+renterId: flat.renterId || flat.uniqueId || "",
+renterName: flat.renterName || "",
+changes,
+driveFileIds: {},
+matchedSlots: [slotName],
+matchedFiles: [],
+},
+prop?.name || ""
+);
+}
+showToast(res.syncedToDrive ? "Document uploaded to Google Drive & synced to Firestore." : "Document saved & synced.");
+renderApp();
+}
+});
+document.addEventListener("submit", async (e) => {
+const form = e.target;
+if (!(form instanceof HTMLFormElement)) return;
+e.preventDefault();
+// Login form
+if (form.id === "kh-login-form") {
+state.loginVerifying = true;
+renderApp();
+const res = await handleLogin(state.loginUsername, state.loginPassword);
+state.loginVerifying = false;
+if (!res.ok) state.loginError = res.error;
+renderApp();
+return;
+}
+// Calculation bill submit
+if (form.id === "kh-calc-form" && state.calcDraft && state.selectedFlatId) {
+const flat = state.workspace.flats.find((f) => f.id === state.selectedFlatId);
+const prop = flat ? state.workspace.properties.find((p) => p.id === flat.propertyId) : null;
+if (!flat || !prop) return;
+const d = state.calcDraft;
+const t = computeDraftTotals(d);
+const isEditing = Boolean(state.editingBill);
+const billRecord = {
+id: isEditing ? state.editingBill.id : `bill_${Date.now()}`,
+flatId: flat.id,
+propertyId: prop.id,
+propertyName: prop.name,
+flatName: flat.flatName,
+renterId: flat.renterId || flat.uniqueId || "VACANT",
+renterName: flat.renterName || "Vacant Unit",
+billingMonth: d.billingMonth || formatMonthLabel(d.billingMonthKey),
+billingMonthKey: d.billingMonthKey,
+billingDate: d.billingDate,
+baseRent: Number(d.baseRent) || 0,
+electricity: { prevReading: Number(d.elecPrev) || 0, currentReading: Number(d.elecCurr) || 0, units: t.electricity.units, ratePerUnit: Number(d.elecRate) || 0, additionalCharge: Number(d.elecAdd) || 0, charge: t.electricity.charge, photoUrl: d.elecPhoto || "" },
+pngGas: { prevReading: Number(d.pngPrev) || 0, currentReading: Number(d.pngCurr) || 0, units: t.pngGas.units, ratePerUnit: Number(d.pngRate) || 0, additionalCharge: Number(d.pngAdd) || 0, charge: t.pngGas.charge, photoUrl: d.pngPhoto || "" },
+water: { prevReading: Number(d.waterPrev) || 0, currentReading: Number(d.waterCurr) || 0, units: t.water.units, ratePerUnit: Number(d.waterRate) || 0, additionalCharge: Number(d.waterAdd) || 0, charge: t.water.charge, photoUrl: d.waterPhoto || "" },
+customChargeName: d.customChargeName || "",
+customChargeType: d.customChargeType || "add",
+customChargeAmount: Number(d.customChargeAmount) || 0,
+lateFeeAmount: Number(d.lateFeeAmount) || 0,
+netAdditional: t.netAdditional,
+carryForwardAmount: Number(d.carryAmount) || 0,
+carryForwardType: d.carryType || "pending_due",
+grandTotalBilled: t.grandTotalBilled,
+totalAmountPaid: Math.max(0, roundMoney(Number(d.totalPaid) || 0)),
+paymentDate: d.paymentDate || d.billingDate,
+paymentMode: d.paymentMode || "UPI",
+installments: d.installments || [],
+closingBalance: t.closingBalance,
+status: t.status,
+notes: d.notes || "",
+upiId: prop.upiId,
+upiDisplayName: prop.upiDisplayName,
+ownerPhone: prop.ownerPhone,
+createdAtMs: isEditing ? state.editingBill.createdAtMs : Date.now(),
+};
+const updatedFlat = {
+...flat,
+rentAmount: billRecord.baseRent,
+lastElectricityReading: Math.max(flat.lastElectricityReading || 0, billRecord.electricity.currentReading),
+lastPngReading: Math.max(flat.lastPngReading || 0, billRecord.pngGas.currentReading),
+lastWaterReading: Math.max(flat.lastWaterReading || 0, billRecord.water.currentReading),
+lastReadingMonth: billRecord.billingMonth,
+};
+state.editingBill = null;
+state.calcDraft = null;
+commitWorkspace(
+(prev) => ({
+...prev,
+flats: prev.flats.map((f) => (f.id === flat.id ? updatedFlat : f)),
+bills: isEditing ? prev.bills.map((b) => (b.id === billRecord.id ? billRecord : b)) : [billRecord, ...prev.bills],
+}),
+"save_bill",
+{ bill: billRecord, flat: updatedFlat }
+);
+showToast(isEditing ? "Monthly bill updated in Google Sheets." : "Monthly bill saved & UPI receipt ready.");
+openReceiptModal(billRecord);
+return;
+}
+// Add Property
+if (form.id === "kh-add-prop-form") {
+const cleanName = (document.getElementById("kh-prop-name")?.value || "").trim().replace(/\s+/g, " ");
+if (!cleanName) return;
+if (hasDuplicatePropertyName(state.workspace.properties, cleanName)) {
+const err = document.getElementById("kh-add-prop-error");
+if (err) err.innerHTML = `<div role="alert" data-testid="add-property-error" class="flex items-center gap-2.5 rounded-xl border border-rose-500/50 bg-rose-500/15 px-3.5 py-2.5 text-xs font-bold text-rose-200">${esc(DUPLICATE_PROPERTY_ERROR)}</div>`;
+return;
+}
+const prop = {
+id: `prop_${Date.now()}`,
+name: cleanName,
+address: (document.getElementById("kh-prop-addr")?.value || "").trim(),
+upiId: (document.getElementById("kh-prop-upi")?.value || "").trim(),
+upiDisplayName: (document.getElementById("kh-prop-upiname")?.value || "").trim() || cleanName,
+ownerPhone: (document.getElementById("kh-prop-phone")?.value || "").trim(),
+createdAtMs: Date.now(),
+};
+state.headerModal = null;
+state.selectedPropertyId = prop.id;
+commitWorkspace((prev) => ({ ...prev, properties: [...prev.properties, prop] }), "save_property", { property: prop });
+showToast(`Property "${prop.name}" saved to Google Sheets.`);
+return;
+}
+// Edit Property
+if (form.id === "kh-edit-prop-form") {
+const pid = document.getElementById("kh-edit-prop-select")?.value;
+const existing = state.workspace.properties.find((p) => p.id === pid);
+const cleanName = (document.getElementById("kh-edit-prop-name")?.value || "").trim().replace(/\s+/g, " ");
+if (!existing || !cleanName) return;
+if (hasDuplicatePropertyName(state.workspace.properties, cleanName, existing.id)) {
+const err = document.getElementById("kh-edit-prop-error");
+if (err) err.innerHTML = `<div role="alert" data-testid="edit-property-error" class="flex items-center gap-2.5 rounded-xl border border-rose-500/50 bg-rose-500/15 px-3.5 py-2.5 text-xs font-bold text-rose-200">${esc(DUPLICATE_PROPERTY_ERROR)}</div>`;
+return;
+}
+const updated = {
+...existing,
+name: cleanName,
+address: (document.getElementById("kh-edit-prop-addr")?.value || "").trim(),
+upiId: (document.getElementById("kh-edit-prop-upi")?.value || "").trim(),
+upiDisplayName: (document.getElementById("kh-edit-prop-upiname")?.value || "").trim() || cleanName,
+ownerPhone: (document.getElementById("kh-edit-prop-phone")?.value || "").trim(),
+};
+state.headerModal = null;
+commitWorkspace((prev) => ({ ...prev, properties: prev.properties.map((p) => (p.id === updated.id ? updated : p)) }), "save_property", { property: updated });
+showToast(`Property "${updated.name}" updated.`);
+return;
+}
+// Add Flat
+if (form.id === "kh-add-flat-form") {
+const pid = document.getElementById("kh-flat-prop")?.value;
+const cleanName = (document.getElementById("kh-flat-name")?.value || "").trim();
+if (!pid || !cleanName) return;
+const newFlat = {
+id: `flat_${Date.now()}`,
+propertyId: pid,
+flatName: cleanName,
+rentAmount: 0,
+renterName: "",
+renterId: "",
+uniqueId: "",
+aadhaarNumber: "",
+mobileNumber: "",
+altMobileNumber: "",
+address: "",
+rentPaymentMode: "Advance",
+totalFamilyMembers: 0,
+familyMembers: [],
+renterStatus: "Active",
+joinDate: "",
+endDate: "",
+renterPhotoUrl: "",
+aadhaarFrontUrl: "",
+aadhaarBackUrl: "",
+pngNumber: "",
+pngMeterNumber: "",
+pngFixedRate: 0,
+waterNumber: "",
+waterMeterNumber: "",
+waterFixedRate: 0,
+electricityMeterNumber: "",
+electricityFixedRate: 0,
+bhk: { flatLocation: "", rooms: 0, kitchen: 0, bathroom: 0, hall: 0 },
+checklist: { ceilingFans: 0, ledBulbsTubes: 0, geyserExhaust: 0, doorKeysHanded: 0, subMeterSealStatus: "Not Applicable", wallPaintAndTaps: "Fresh / Good Condition", remarks: "" },
+lastElectricityReading: 0,
+lastPngReading: 0,
+lastWaterReading: 0,
+lastReadingMonth: "",
+};
+state.headerModal = null;
+state.selectedPropertyId = pid;
+commitWorkspace((prev) => ({ ...prev, flats: [...prev.flats, newFlat] }), "save_flat", { flat: newFlat });
+showToast(`${cleanName} added to property.`);
+return;
+}
+// Add Renter (with lifetime Unique ID enforcement)
+if (form.id === "kh-add-renter-form") {
+const flatId = document.getElementById("kh-renter-flat")?.value;
+const name = (document.getElementById("kh-renter-name")?.value || "").trim();
+const cleanedUid = normalizeUniqueId(state.addRenterUniqueId);
+if (!flatId || !name || !canSubmitWithUniqueId({ uniqueId: cleanedUid, status: state.uniqueIdStatus, hasFlats: state.workspace.flats.length > 0, isSubmitting: state.submittingRenter })) return;
+state.submittingRenter = true;
+updateUniqueIdUI();
+try {
+const liveCheck = await checkUniqueIdAvailability(cleanedUid);
+if (liveCheck.ok && liveCheck.taken) {
+state.uniqueIdStatus = "taken";
+state.uniqueIdFeedback = UNIQUE_ID_TAKEN_MESSAGE;
+return;
+}
+const targetFlat = state.workspace.flats.find((f) => f.id === flatId);
+if (!targetFlat) return;
+const prop = state.workspace.properties.find((p) => p.id === targetFlat.propertyId);
+const archived = targetFlat.renterName
+? {
+id: `hist_${Date.now()}`,
+flatId: targetFlat.id,
+flatName: targetFlat.flatName,
+propertyName: prop?.name || "",
+renterId: targetFlat.renterId || targetFlat.uniqueId || "",
+uniqueId: targetFlat.uniqueId || targetFlat.renterId || "",
+renterName: targetFlat.renterName,
+mobileNumber: targetFlat.mobileNumber,
+altMobileNumber: targetFlat.altMobileNumber,
+aadhaarNumber: targetFlat.aadhaarNumber,
+address: targetFlat.address,
+joinDate: targetFlat.joinDate,
+endDate: new Date().toISOString().slice(0, 10),
+status: "Left",
+rentPaymentMode: targetFlat.rentPaymentMode,
+totalFamilyMembers: targetFlat.totalFamilyMembers,
+renterPhotoUrl: targetFlat.renterPhotoUrl,
+aadhaarFrontUrl: targetFlat.aadhaarFrontUrl,
+aadhaarBackUrl: targetFlat.aadhaarBackUrl,
+rentAmount: targetFlat.rentAmount,
+electricityMeterNumber: targetFlat.electricityMeterNumber,
+pngMeterNumber: targetFlat.pngMeterNumber,
+waterMeterNumber: targetFlat.waterMeterNumber,
+}
+: null;
+const updatedFlat = {
+...targetFlat,
+renterName: name,
+uniqueId: cleanedUid,
+renterId: cleanedUid,
+mobileNumber: (document.getElementById("kh-renter-mobile")?.value || "").trim(),
+aadhaarNumber: (document.getElementById("kh-renter-aadhaar")?.value || "").trim(),
+address: (document.getElementById("kh-renter-addr")?.value || "").trim(),
+joinDate: document.getElementById("kh-renter-join")?.value || new Date().toISOString().slice(0, 10),
+rentPaymentMode: document.getElementById("kh-renter-mode")?.value || "Advance",
+renterStatus: "Active",
+endDate: "",
+};
+const saveRes = await callAppsScript("save_flat", { flat: updatedFlat, archivedHistory: archived });
+if (!saveRes.ok && String(saveRes.error || "").toLowerCase().includes("unique id")) {
+state.uniqueIdStatus = "taken";
+state.uniqueIdFeedback = saveRes.error || UNIQUE_ID_TAKEN_MESSAGE;
+return;
+}
+state.headerModal = null;
+state.addRenterUniqueId = "";
+state.uniqueIdStatus = "idle";
+state.uniqueIdFeedback = "";
+commitWorkspace((prev) => ({
+...prev,
+flats: prev.flats.map((f) => (f.id === flatId ? updatedFlat : f)),
+renterHistory: archived ? [archived, ...prev.renterHistory] : prev.renterHistory,
+usedUniqueIds: Array.from(new Set([...(prev.usedUniqueIds || []), cleanedUid])),
+}));
+showToast(`Renter ${name} (Unique ID: ${cleanedUid}) assigned to ${targetFlat.flatName}.`);
+} finally {
+state.submittingRenter = false;
+updateUniqueIdUI();
+}
+return;
+}
+// Send Message
+if (form.id === "kh-msg-form") {
+const flatId = document.getElementById("kh-msg-flat")?.value;
+const text = (document.getElementById("kh-msg-text")?.value || "").trim();
+const flat = state.workspace.flats.find((f) => f.id === flatId);
+if (!flat || !text) return;
+const msg = { id: `msg_${Date.now()}`, flatId: flat.id, flatLabel: flat.flatName, renterName: flat.renterName || "Tenant", sender: "admin", text, timestamp: new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }), read: true };
+commitWorkspace((prev) => ({ ...prev, messages: [...prev.messages, msg] }), "save_message", { message: msg });
+showToast("Message sent to renter.");
+return;
+}
+// Log Expense
+if (form.id === "kh-expense-form") {
+const title = (document.getElementById("kh-exp-title")?.value || "").trim();
+const amount = Number(document.getElementById("kh-exp-amount")?.value || 0);
+if (!title || amount <= 0) return;
+const pid = document.getElementById("kh-exp-prop")?.value;
+const prop = state.workspace.properties.find((p) => p.id === pid) || state.workspace.properties[0];
+const exp = {
+id: `exp_${Date.now()}`,
+propertyId: prop?.id || "",
+propertyName: prop?.name || "General",
+category: document.getElementById("kh-exp-cat")?.value || "Maintenance",
+title,
+amount,
+date: document.getElementById("kh-exp-date")?.value || new Date().toISOString().slice(0, 10),
+mode: document.getElementById("kh-exp-mode")?.value || "UPI",
+notes: "",
+};
+commitWorkspace((prev) => ({ ...prev, expenses: [exp, ...prev.expenses] }), "save_expense", { expense: exp });
+showToast(`Expense ₹${formatINR(amount)} logged & Live P&L updated.`);
+return;
+}
+// Admin Profile inline forms
+if (form.id === "kh-prof-name-form") {
+const name = (document.getElementById("kh-prof-name-input")?.value || "").trim();
+if (!name) { state.profileFormError = "Please enter a valid name."; renderApp(); return; }
+const res = await handleUpdateAdminProfile({ name });
+if (!res.ok) { state.profileFormError = res.error; renderApp(); return; }
+state.profilePanel = null;
+renderApp();
+return;
+}
+if (form.id === "kh-prof-user-form") {
+const username = (document.getElementById("kh-prof-user-input")?.value || "").trim().toLowerCase();
+if (!username || /\s/.test(username)) { state.profileFormError = "Username cannot be empty or contain spaces."; renderApp(); return; }
+const res = await handleUpdateAdminProfile({ username });
+if (!res.ok) { state.profileFormError = res.error; renderApp(); return; }
+state.profilePanel = null;
+renderApp();
+return;
+}
+if (form.id === "kh-prof-pass-form") {
+const p1 = document.getElementById("kh-prof-pass1")?.value || "";
+const p2 = document.getElementById("kh-prof-pass2")?.value || "";
+if (p1.length < 4) { state.profileFormError = "Password must be at least 4 characters."; renderApp(); return; }
+if (p1 !== p2) { state.profileFormError = "Passwords do not match."; renderApp(); return; }
+const res = await handleUpdateAdminProfile({ password: p1 });
+if (!res.ok) { state.profileFormError = res.error; renderApp(); return; }
+state.profilePanel = null;
+renderApp();
+return;
+}
+// Settings Create User ID
+if (form.id === "kh-create-user-form") {
+const name = (document.getElementById("kh-cu-name")?.value || "").trim();
+const username = (document.getElementById("kh-cu-user")?.value || "").trim().toLowerCase();
+const password = document.getElementById("kh-cu-pass")?.value || "";
+const role = document.getElementById("kh-cu-role")?.value || "renter";
+const check = validateCreateUserInput({ name, username, password, role });
+const errEl = document.getElementById("kh-cu-error");
+if (!check.valid) {
+if (errEl) errEl.innerHTML = `<div class="rounded-xl border border-rose-400/40 bg-rose-500/15 px-3.5 py-2 text-xs font-semibold text-rose-200">${esc(Object.values(check.errors)[0])}</div>`;
+return;
+}
+if (isUsernameTaken(state.users, username)) {
+if (errEl) errEl.innerHTML = `<div class="rounded-xl border border-rose-400/40 bg-rose-500/15 px-3.5 py-2 text-xs font-semibold text-rose-200">This username is already registered in Firestore.</div>`;
+return;
+}
+const nextId = generateNextUserId(state.users, role);
+const created = await createFirebaseUser({
+userId: nextId,
+name,
+username,
+password,
+role,
+isBlocked: false,
+email: (document.getElementById("kh-cu-email")?.value || "").trim(),
+mobile: (document.getElementById("kh-cu-mobile")?.value || "").trim(),
+aadhaar: (document.getElementById("kh-cu-aadhaar")?.value || "").trim(),
+renterId: role === "renter" ? nextId : `${role.toUpperCase().slice(0, 3)}-${Date.now().toString().slice(-3)}`,
+assignedProperty: (document.getElementById("kh-cu-prop")?.value || "").trim() || (role === "admin" ? "All Properties" : ""),
+assignedFlat: (document.getElementById("kh-cu-flat")?.value || "").trim() || (role === "admin" ? "Full Control" : ""),
+});
+state.users = [created, ...state.users];
+saveLocalFallback(STORAGE_KEYS.LOCAL_USERS, state.users);
+showToast(`User ID ${nextId} (${role.toUpperCase()}) saved to Firebase Firestore.`);
+renderApp();
+}
+});
+/* ============================================================================
+* BOOTSTRAP APPLICATION
+* ========================================================================== */
+async function bootstrap() {
+renderApp();
+// System dark/light listener
+if (typeof window.matchMedia === "function") {
+const mq = window.matchMedia("(prefers-color-scheme: dark)");
+mq.addEventListener?.("change", (ev) => {
+state.systemDark = ev.matches;
+if (state.activeTheme === "system") renderApp();
+});
+}
+// Cross-tab single-device detection
+window.addEventListener("storage", (ev) => {
+if (ev.key !== STORAGE_KEYS.ACTIVE_SESSION_REGISTRY || !ev.newValue || !state.session) return;
+try {
+const registry = JSON.parse(ev.newValue);
+const entry = registry[normalizeSessionKey(state.session.username)];
+if (entry && shouldTriggerSessionConflict(state.session, entry.username, entry.sessionToken)) {
+state.sessionConflict = { username: state.session.username };
+renderApp();
+}
+} catch {}
+});
+// Live Firebase Admins listener (shared with Site 1)
+subscribeFirebaseAdmins((liveAdmins) => {
+state.users = liveAdmins;
+});
+// Initial parallel sync from Firebase + Google Apps Script
+const [users, logs, bg, ws] = await Promise.all([
+fetchFirebaseUsers(state.users),
+fetchFirebaseLoginLogs(state.loginLogs),
+fetchFirebaseBackground(state.backgroundConfig),
+fetchAppsScriptWorkspace(state.workspace),
+]);
+state.users = users;
+state.loginLogs = logs;
+state.backgroundConfig = bg;
+state.workspace = ws;
+if (!state.selectedPropertyId && ws.properties.length > 0) {
+const sorted = sortPropertiesByName(ws.properties);
+state.selectedPropertyId = sorted[0].id;
+}
+renderApp();
+if (state.session) {
+startSessionMonitors();
+}
+}
+bootstrap();
+</script>
+</body>
+</html>
