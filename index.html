@@ -4,6 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>KirayaHub — Admin Control Panel</title>
+<link rel="icon" type="image/png" href="./favicon.png">
 <meta
 name="description"
 content="KirayaHub Site 2 Admin Control Panel with hybrid Firebase Authentication/Settings and Google Apps Script Sheets & Drive property, flat, utility billing, and UPI QR receipt management."
@@ -1962,6 +1963,7 @@ deleteFlatId: "",
 confirmDeleteType: null,
 draftBgUrl: "",
 draftBgName: "",
+settingsTabsScrollLeft: 0,
 // Calculation ephemeral form state
 calcDraft: null,
 calcSplitModalOpen: false,
@@ -2554,13 +2556,6 @@ String(prop?.name || "").toLowerCase().includes(q)
 return `
 <div class="mx-auto max-w-[1440px] px-4 sm:px-6 py-6 space-y-7">
 <section aria-label="Properties List" class="space-y-3">
-<div class="flex items-center justify-between gap-2">
-<h2 class="text-sm font-bold uppercase tracking-[0.2em] text-white/90 drop-shadow flex items-center gap-2">
-${iconHtml("building-2", "h-4 w-4 text-[#FFC107]")}
-<span>Properties (${visibleProperties.length})</span>
-</h2>
-<span class="text-xs text-slate-200/80 hidden sm:inline">Scroll horizontally to switch building</span>
-</div>
 <div id="kh-property-scroll-bar" data-testid="property-scroll-bar" class="flex items-stretch gap-3.5 overflow-x-auto pb-2 snap-x">
 ${
 visibleProperties
@@ -2608,17 +2603,6 @@ state.workspace.properties.length === 0
 </div>
 </section>
 <section aria-label="Flats Grid" class="space-y-3.5">
-<div class="flex flex-wrap items-center justify-between gap-2">
-<div class="flex items-center gap-2.5">
-<h2 class="text-lg sm:text-xl font-extrabold text-white drop-shadow">
-${q ? "Matching Flats" : activeProp ? `${esc(activeProp.name)} — Flats` : "Flats"}
-</h2>
-<span class="rounded-full border border-white/20 bg-slate-950/60 px-3 py-0.5 text-xs font-mono font-semibold text-amber-300">
-${visibleFlats.length} ${visibleFlats.length === 1 ? "Unit" : "Units"}
-</span>
-</div>
-<p class="text-xs text-slate-200/85">Click any flat card to open Calculations, History, Profile &amp; Graphs</p>
-</div>
 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4" data-testid="flats-grid">
 ${
 visibleFlats
@@ -4440,7 +4424,7 @@ return `
 <div><h2 class="text-lg font-extrabold tracking-tight">KirayaHub Control Settings</h2><p class="text-xs text-slate-300">Firebase (Auth, Users, Background, Logs) &amp; Google Apps Script (Bills, Properties, Flats)</p></div>
 <button type="button" data-action="close-settings" aria-label="Close settings" class="h-9 w-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer">${iconHtml("x", "h-4.5 w-4.5")}</button>
 </div>
-<div class="flex items-center gap-1.5 overflow-x-auto border-b border-white/15 bg-slate-950/50 px-4 py-2.5">
+<div id="kh-settings-tabs-bar" class="flex items-center gap-1.5 overflow-x-auto border-b border-white/15 bg-slate-950/50 px-4 py-2.5">
 ${tabs.map(([k, lbl, ic]) => `<button type="button" data-settings-tab="${k}" data-testid="settings-tab-${k}" class="shrink-0 inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition cursor-pointer ${tab === k ? "bg-[#007BFF] text-white shadow-md shadow-blue-600/30" : "bg-white/5 text-slate-300 hover:bg-white/15 hover:text-white"}">${iconHtml(ic, "h-4 w-4")}<span>${lbl}</span></button>`).join("")}
 </div>
 <div class="p-5 sm:p-6 max-h-[72vh] overflow-y-auto">${content}</div>
@@ -4691,6 +4675,68 @@ propBar.scrollLeft += ev.deltaY;
 },
 { passive: false }
 );
+}
+const settingsTabsBar = document.getElementById("kh-settings-tabs-bar");
+if (settingsTabsBar) {
+if (state.settingsTabsScrollLeft > 0) {
+settingsTabsBar.scrollLeft = state.settingsTabsScrollLeft;
+}
+let currentLeft = settingsTabsBar.scrollLeft;
+let targetLeft = currentLeft;
+let rafId = null;
+const step = () => {
+const diff = targetLeft - currentLeft;
+if (Math.abs(diff) < 0.5) {
+currentLeft = targetLeft;
+settingsTabsBar.scrollLeft = currentLeft;
+state.settingsTabsScrollLeft = settingsTabsBar.scrollLeft;
+rafId = null;
+return;
+}
+currentLeft += diff * 0.22;
+settingsTabsBar.scrollLeft = currentLeft;
+state.settingsTabsScrollLeft = settingsTabsBar.scrollLeft;
+rafId = window.requestAnimationFrame(step);
+};
+settingsTabsBar.addEventListener(
+"wheel",
+(ev) => {
+const maxScroll = settingsTabsBar.scrollWidth - settingsTabsBar.clientWidth;
+if (maxScroll <= 0) return;
+const rawDelta =
+Math.abs(ev.deltaY) >= Math.abs(ev.deltaX) && ev.deltaY !== 0
+? ev.deltaY
+: ev.deltaX;
+if (rawDelta === 0) return;
+ev.preventDefault();
+if (rafId === null) {
+currentLeft = settingsTabsBar.scrollLeft;
+targetLeft = currentLeft;
+}
+const multiplier =
+ev.deltaMode === 1 ? 32 : ev.deltaMode === 2 ? settingsTabsBar.clientWidth : 1;
+targetLeft = Math.max(0, Math.min(maxScroll, targetLeft + rawDelta * multiplier));
+if (rafId === null) {
+rafId = window.requestAnimationFrame(step);
+}
+},
+{ passive: false }
+);
+settingsTabsBar.addEventListener("scroll", () => {
+if (rafId === null) {
+currentLeft = settingsTabsBar.scrollLeft;
+targetLeft = currentLeft;
+}
+state.settingsTabsScrollLeft = settingsTabsBar.scrollLeft;
+});
+settingsTabsBar.addEventListener("pointerdown", () => {
+if (rafId !== null) {
+window.cancelAnimationFrame(rafId);
+rafId = null;
+}
+currentLeft = settingsTabsBar.scrollLeft;
+targetLeft = currentLeft;
+});
 }
 if (state.headerModal === "addRenter") updateUniqueIdUI();
 }
