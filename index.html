@@ -15,28 +15,43 @@
     .font-mono { font-family: 'JetBrains Mono', monospace; font-variant-numeric: tabular-nums; }
     .glass-input { backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
     .grad-btn { background: linear-gradient(90deg, #3b82f6, #ec4899); }
+
+    /* 5 Dynamic Flat Card States (dark readable text on all surfaces) */
     .flat-vacant { background: #ffffff; color: #0f172a; border-color: #cbd5e1; }
     .flat-occupied-nobill { background: #fef08a; color: #0f172a; border-color: #eab308; }
     .flat-due { background: #fecaca; color: #0f172a; border-color: #ef4444; }
     .flat-paid { background: #bbf7d0; color: #0f172a; border-color: #22c55e; }
     .flat-overpaid { background: linear-gradient(135deg, #fde68a 0%, #f59e0b 100%); color: #0f172a; border-color: #d4af37; }
-    .uid-taken { border-color: #ef4444 !important; box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.25) !important; }
-    .uid-available { border-color: #22c55e !important; box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.25) !important; }
+
+    /* Unique ID real-time status borders (Dark & White Mode) */
+    input.uid-taken, input.uid-taken:focus { border-color: #ef4444 !important; box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.25) !important; }
+    input.uid-available, input.uid-available:focus { border-color: #22c55e !important; box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.25) !important; }
+
+    /* White Mode Theme Overrides */
+    body[data-theme="light"] { background: #f8fafc; color: #0f172a; }
+    body[data-theme="light"] .kh-surface { background: rgba(255, 255, 255, 0.94) !important; color: #0f172a !important; border-color: rgba(15, 23, 42, 0.14) !important; }
+    body[data-theme="light"] .kh-header { background: rgba(255, 255, 255, 0.92) !important; color: #0f172a !important; border-color: rgba(15, 23, 42, 0.12) !important; }
+    body[data-theme="light"] .kh-input { background: #ffffff !important; color: #0f172a !important; border-color: rgba(15, 23, 42, 0.22) !important; }
+    body[data-theme="light"] .kh-muted { color: #475569 !important; }
+    body[data-theme="light"] .kh-label { color: #334155 !important; }
+    body[data-theme="light"] .kh-uid-err { color: #be123c !important; }
+    body[data-theme="light"] .kh-uid-ok { color: #047857 !important; }
   </style>
 </head>
-<body class="min-h-screen antialiased">
+<body class="min-h-screen antialiased" data-theme="dark">
   <div id="bg-layer" class="fixed inset-0 -z-20 bg-cover bg-center"></div>
-  <div class="fixed inset-0 -z-10 bg-gradient-to-b from-slate-950/70 via-slate-950/60 to-slate-950/85"></div>
-  <div id="toast" class="hidden fixed top-20 right-5 z-50 rounded-2xl border border-emerald-400/50 bg-slate-950/90 backdrop-blur-xl px-4 py-3 text-sm font-bold text-emerald-200 shadow-2xl"></div>
+  <div id="bg-overlay" class="fixed inset-0 -z-10 bg-gradient-to-b from-slate-950/70 via-slate-950/60 to-slate-950/85"></div>
+  <div id="toast" class="hidden fixed top-20 right-5 z-50 rounded-2xl border border-emerald-400/50 bg-slate-950/95 backdrop-blur-xl px-4 py-3 text-sm font-bold text-emerald-200 shadow-2xl"></div>
   <div id="app"></div>
 
   <script type="module">
     /**
      * =========================================================================
-     * KIRAYAHUB SITE 2 — CONFIGURATION
+     * KIRAYAHUB SITE 2 — COMPLETE STANDALONE HTML APPLICATION
      * =========================================================================
-     * PART A (Firebase Firestore): Admin Login, Users, Background Photo, Logs
-     * PART B (Google Apps Script): Properties, Flats, Renters, Unique IDs, Bills, Drive
+     * PART A (Firebase Firestore): Admin Login, Profile, Theme, Background, Logs
+     * PART B (Google Apps Script): Properties, Flats, Renters, Unique IDs, Bills,
+     *                              Expenses, Messages & Google Drive Uploads
      */
     const firebaseConfig = {
       apiKey: "AIzaSyDBIXE4m7J7DjfHzzC1Ch3bBW43r4JrZ_s",
@@ -57,7 +72,7 @@
 
     import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js";
     import {
-      getFirestore, collection, doc, getDocs, getDoc, addDoc, onSnapshot, serverTimestamp
+      getFirestore, collection, doc, getDocs, getDoc, addDoc, updateDoc, setDoc, onSnapshot, serverTimestamp
     } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js";
 
     const DEFAULT_BG = "https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1920&q=80";
@@ -66,7 +81,8 @@
     const db = isFbLive ? getFirestore(initializeApp(firebaseConfig)) : null;
 
     const state = {
-      session: null,
+      session: JSON.parse(localStorage.getItem("kh_s2_session") || "null"),
+      theme: localStorage.getItem("kh_s2_theme") || "dark",
       bgUrl: localStorage.getItem("kh_s2_bg") || DEFAULT_BG,
       users: JSON.parse(localStorage.getItem("kh_s2_users") || "null") || [
         { id: "u1", userId: "ADM-1001", name: "Rajesh Sharma", username: "admin", password: "password123", role: "admin", isBlocked: false }
@@ -77,11 +93,16 @@
         flats: [],
         bills: [],
         expenses: [],
+        messages: [],
         renterHistory: [],
         usedUniqueIds: []
       },
       selectedPropertyId: null,
-      addRenterOpen: false,
+      selectedFlatId: null,
+      flatTab: "calculation",
+      plusOpen: false,
+      activeModal: null,
+      profilePanel: null,
       receiptBill: null,
       search: ""
     };
@@ -100,28 +121,47 @@
       }, () => {});
     }
 
+    const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
     const inr = (n) => new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 }).format(Math.round(Number(n) || 0));
     const normalizeUid = (raw) => String(raw || "").replace(/\D/g, "").trim();
+
+    function applyTheme() {
+      let resolved = state.theme;
+      if (resolved === "system") {
+        resolved = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+      }
+      document.body.setAttribute("data-theme", resolved);
+      const overlay = document.getElementById("bg-overlay");
+      if (overlay) {
+        overlay.className = resolved === "light"
+          ? "fixed inset-0 -z-10 bg-gradient-to-b from-slate-100/80 via-white/75 to-slate-200/85"
+          : "fixed inset-0 -z-10 bg-gradient-to-b from-slate-950/70 via-slate-950/60 to-slate-950/85";
+      }
+    }
 
     function notify(msg) {
       const el = document.getElementById("toast");
       el.textContent = msg;
       el.classList.remove("hidden");
-      setTimeout(() => el.classList.add("hidden"), 4000);
+      clearTimeout(window.__khToastTimer);
+      window.__khToastTimer = setTimeout(() => el.classList.add("hidden"), 4000);
+    }
+
+    function saveWorkLocal() {
+      localStorage.setItem("kh_s2_work", JSON.stringify(state.workspace));
     }
 
     function isUidTakenLocally(uid) {
       const target = normalizeUid(uid);
       if (!target) return false;
-      const used = state.workspace.usedUniqueIds || [];
-      if (used.some((x) => normalizeUid(x) === target)) return true;
+      if ((state.workspace.usedUniqueIds || []).some((x) => normalizeUid(x) === target)) return true;
       if ((state.workspace.flats || []).some((f) => normalizeUid(f.uniqueId || f.renterId) === target)) return true;
       if ((state.workspace.renterHistory || []).some((r) => normalizeUid(r.uniqueId || r.renterId) === target)) return true;
       return false;
     }
 
     async function callGas(action, payload = {}) {
-      localStorage.setItem("kh_s2_work", JSON.stringify(state.workspace));
+      saveWorkLocal();
       if (!isGasLive) return { ok: true, data: {} };
       const bodyPayload =
         action === "upload_drive_file" || action === "upload_document"
@@ -145,10 +185,11 @@
             flats: res.data.flats || [],
             bills: res.data.bills || [],
             expenses: res.data.expenses || [],
+            messages: res.data.messages || [],
             renterHistory: res.data.renterHistory || [],
             usedUniqueIds: res.data.usedUniqueIds || []
           };
-          localStorage.setItem("kh_s2_work", JSON.stringify(state.workspace));
+          saveWorkLocal();
           if (!state.selectedPropertyId && state.workspace.properties[0]) {
             state.selectedPropertyId = state.workspace.properties[0].id;
           }
@@ -168,7 +209,10 @@
         });
         if (list.length) state.users = list;
         const bgSnap = await getDoc(doc(db, "app_config", "background"));
-        if (bgSnap.exists() && bgSnap.data().imageUrl) state.bgUrl = bgSnap.data().imageUrl;
+        if (bgSnap.exists() && bgSnap.data().imageUrl) {
+          state.bgUrl = bgSnap.data().imageUrl;
+          localStorage.setItem("kh_s2_bg", state.bgUrl);
+        }
       } catch {}
     }
 
@@ -194,78 +238,387 @@
       return { cls: "flat-paid", badge: "Paid", statusText: "Fully Paid (₹0 Due)", latest };
     }
 
-    function renderAddRenterModal() {
-      const flats = state.workspace.flats || [];
+    /* ===================== MODAL RENDERERS ===================== */
+
+    function renderActiveModal() {
+      const m = state.activeModal;
+      if (!m) return "";
       const props = state.workspace.properties || [];
-      return `
-        <div class="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
-          <div class="w-full max-w-lg rounded-3xl border border-white/20 bg-slate-900/95 text-white shadow-2xl overflow-hidden my-auto">
-            <div class="flex items-center justify-between border-b border-white/15 bg-slate-950/80 px-5 py-4">
-              <div class="font-bold text-emerald-300">Add Renter to Flat (Google Sheets)</div>
-              <button id="close-add-renter" type="button" class="h-8 w-8 rounded-full bg-white/10 hover:bg-white/20 text-sm font-bold">✕</button>
+      const flats = state.workspace.flats || [];
+
+      if (m === "addProperty") {
+        return `
+          <div class="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4">
+            <div class="kh-surface w-full max-w-lg rounded-3xl border border-white/20 bg-slate-900/95 text-white shadow-2xl overflow-hidden">
+              <div class="flex items-center justify-between border-b border-white/15 px-5 py-4">
+                <span class="font-bold text-sky-400">Add New Property (Google Sheets)</span>
+                <button data-close-modal class="h-8 w-8 rounded-full bg-white/10 hover:bg-white/20">✕</button>
+              </div>
+              <form id="form-add-prop" class="p-5 space-y-3 text-sm">
+                <div><label class="kh-label block text-xs mb-1">Property Name *</label><input id="p-name" required placeholder="e.g. Sunrise Residency" class="kh-input w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3" /></div>
+                <div><label class="kh-label block text-xs mb-1">Address</label><input id="p-addr" placeholder="Full property address" class="kh-input w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3" /></div>
+                <div class="grid grid-cols-2 gap-3">
+                  <div><label class="kh-label block text-xs mb-1">Owner UPI ID *</label><input id="p-upi" required placeholder="owner@okhdfcbank" class="kh-input w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3 font-mono" /></div>
+                  <div><label class="kh-label block text-xs mb-1">UPI Display Name</label><input id="p-upiname" placeholder="Owner Name" class="kh-input w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3" /></div>
+                </div>
+                <div><label class="kh-label block text-xs mb-1">Owner Phone</label><input id="p-phone" value="+91 " class="kh-input w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3 font-mono" /></div>
+                <button type="submit" class="w-full h-11 rounded-xl bg-[#007BFF] hover:bg-blue-500 font-bold text-white">Save Property to Google Sheets</button>
+              </form>
             </div>
-            <form id="add-renter-form" class="p-5 space-y-3 text-sm">
-              <div>
-                <label class="block text-xs text-slate-300 mb-1">Assign to Property &amp; Flat *</label>
-                <select id="r-flat" class="w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3 text-white">
-                  ${flats.map((f) => {
-                    const p = props.find((x) => x.id === f.propertyId);
-                    return `<option value="${f.id}">${p ? p.name + " — " : ""}${f.flatName} (${f.renterName ? "Current: " + f.renterName : "Vacant"})</option>`;
-                  }).join("")}
-                </select>
+          </div>`;
+      }
+
+      if (m === "editProperty") {
+        const cur = props.find((p) => p.id === state.selectedPropertyId) || props[0];
+        return `
+          <div class="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4">
+            <div class="kh-surface w-full max-w-lg rounded-3xl border border-white/20 bg-slate-900/95 text-white shadow-2xl overflow-hidden">
+              <div class="flex items-center justify-between border-b border-white/15 px-5 py-4">
+                <span class="font-bold text-amber-400">Edit Property (Google Sheets)</span>
+                <button data-close-modal class="h-8 w-8 rounded-full bg-white/10 hover:bg-white/20">✕</button>
               </div>
-              <div class="grid grid-cols-2 gap-3">
+              <form id="form-edit-prop" class="p-5 space-y-3 text-sm">
                 <div>
-                  <label class="block text-xs text-slate-300 mb-1">Renter Full Name *</label>
-                  <input id="r-name" type="text" required placeholder="e.g. Suresh Verma" class="w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3 text-white" />
-                </div>
-                <div>
-                  <label class="block text-xs text-slate-300 mb-1">Mobile (+91) *</label>
-                  <input id="r-mobile" type="text" required placeholder="+91 98XXXXXXXX" class="w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3 font-mono text-white" />
-                </div>
-              </div>
-              <div class="grid grid-cols-2 gap-3">
-                <div>
-                  <label class="block text-xs text-slate-300 mb-1">Aadhaar Number</label>
-                  <input id="r-aadhaar" type="text" placeholder="XXXX-XXXX-XXXX" class="w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3 font-mono text-white" />
-                </div>
-                <div>
-                  <label class="block text-xs text-slate-300 mb-1">Move-in Date</label>
-                  <input id="r-date" type="date" value="${new Date().toISOString().slice(0, 10)}" class="w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3 font-mono text-white" />
-                </div>
-              </div>
-              <div class="grid grid-cols-2 gap-3">
-                <div>
-                  <label class="block text-xs leading-4 text-slate-300 mb-1.5">Rent Payment Mode</label>
-                  <select id="r-mode" class="w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3 text-white">
-                    <option value="Advance">Advance</option>
-                    <option value="Rent in Arrears">Rent in Arrears</option>
+                  <label class="kh-label block text-xs mb-1">Select Property</label>
+                  <select id="ep-id" class="kh-input w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3">
+                    ${props.map((p) => `<option value="${esc(p.id)}" ${cur && cur.id === p.id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}
                   </select>
                 </div>
-                <div class="relative">
-                  <label for="r-unique-id" class="block text-xs leading-4 text-slate-300 mb-1.5">Unique ID *</label>
-                  <input id="r-unique-id" name="uniqueId" type="text" inputmode="numeric" autocomplete="off" required placeholder="Enter Unique ID digits" class="w-full h-10 rounded-xl border border-white/20 bg-slate-950 pl-3 pr-10 font-mono text-white outline-none transition-colors" />
-                  <span id="uid-icon" class="pointer-events-none absolute right-3 top-[22px] h-10 flex items-center justify-center text-sm"></span>
+                <div><label class="kh-label block text-xs mb-1">Property Name *</label><input id="ep-name" required value="${esc(cur?.name || "")}" class="kh-input w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3" /></div>
+                <div><label class="kh-label block text-xs mb-1">Address</label><input id="ep-addr" value="${esc(cur?.address || "")}" class="kh-input w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3" /></div>
+                <div class="grid grid-cols-2 gap-3">
+                  <div><label class="kh-label block text-xs mb-1">UPI ID</label><input id="ep-upi" value="${esc(cur?.upiId || "")}" class="kh-input w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3 font-mono" /></div>
+                  <div><label class="kh-label block text-xs mb-1">Owner Phone</label><input id="ep-phone" value="${esc(cur?.ownerPhone || "")}" class="kh-input w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3 font-mono" /></div>
+                </div>
+                <button type="submit" ${!cur ? "disabled" : ""} class="w-full h-11 rounded-xl bg-amber-500 hover:bg-amber-400 font-bold text-slate-950">Update Property</button>
+              </form>
+            </div>
+          </div>`;
+      }
+
+      if (m === "addFlat") {
+        return `
+          <div class="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4">
+            <div class="kh-surface w-full max-w-md rounded-3xl border border-white/20 bg-slate-900/95 text-white shadow-2xl overflow-hidden">
+              <div class="flex items-center justify-between border-b border-white/15 px-5 py-4">
+                <span class="font-bold text-indigo-400">Add Flat / Unit (Google Sheets)</span>
+                <button data-close-modal class="h-8 w-8 rounded-full bg-white/10 hover:bg-white/20">✕</button>
+              </div>
+              <form id="form-add-flat" class="p-5 space-y-3 text-sm">
+                <div>
+                  <label class="kh-label block text-xs mb-1">Select Property *</label>
+                  <select id="f-prop" class="kh-input w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3">
+                    ${props.map((p) => `<option value="${esc(p.id)}" ${p.id === state.selectedPropertyId ? "selected" : ""}>${esc(p.name)}</option>`).join("")}
+                  </select>
+                </div>
+                <div><label class="kh-label block text-xs mb-1">Flat / Room Name *</label><input id="f-name" required placeholder="e.g. Flat 101" class="kh-input w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3" /></div>
+                <div><label class="kh-label block text-xs mb-1">Monthly Rent (₹)</label><input id="f-rent" type="number" value="0" min="0" class="kh-input w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3 font-mono" /></div>
+                <button type="submit" ${props.length === 0 ? "disabled" : ""} class="w-full h-11 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-45 font-bold text-white">Save Flat to Google Sheets</button>
+              </form>
+            </div>
+          </div>`;
+      }
+
+      if (m === "addRenter") {
+        return `
+          <div class="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
+            <div class="kh-surface w-full max-w-lg rounded-3xl border border-white/20 bg-slate-900/95 text-white shadow-2xl overflow-hidden my-auto">
+              <div class="flex items-center justify-between border-b border-white/15 px-5 py-4">
+                <div class="font-bold text-emerald-400">Add Renter to Flat (Google Sheets)</div>
+                <button data-close-modal type="button" class="h-8 w-8 rounded-full bg-white/10 hover:bg-white/20 font-bold">✕</button>
+              </div>
+              <form id="add-renter-form" class="p-5 space-y-3 text-sm">
+                <div>
+                  <label class="kh-label block text-xs mb-1">Assign to Property &amp; Flat *</label>
+                  <select id="r-flat" class="kh-input w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3">
+                    ${flats.map((f) => {
+                      const p = props.find((x) => x.id === f.propertyId);
+                      return `<option value="${esc(f.id)}">${p ? esc(p.name) + " — " : ""}${esc(f.flatName)} (${f.renterName ? "Current: " + esc(f.renterName) : "Vacant"})</option>`;
+                    }).join("")}
+                  </select>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                  <div><label class="kh-label block text-xs mb-1">Renter Full Name *</label><input id="r-name" type="text" required placeholder="e.g. Suresh Verma" class="kh-input w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3" /></div>
+                  <div><label class="kh-label block text-xs mb-1">Mobile (+91) *</label><input id="r-mobile" type="text" required placeholder="+91 98XXXXXXXX" class="kh-input w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3 font-mono" /></div>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                  <div><label class="kh-label block text-xs mb-1">Aadhaar Number</label><input id="r-aadhaar" type="text" placeholder="XXXX-XXXX-XXXX" class="kh-input w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3 font-mono" /></div>
+                  <div><label class="kh-label block text-xs mb-1">Move-in Date</label><input id="r-date" type="date" value="${new Date().toISOString().slice(0, 10)}" class="kh-input w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3 font-mono" /></div>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                  <div>
+                    <label class="kh-label block text-xs leading-4 mb-1.5">Rent Payment Mode</label>
+                    <select id="r-mode" class="kh-input w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3">
+                      <option value="Advance">Advance</option>
+                      <option value="Rent in Arrears">Rent in Arrears</option>
+                    </select>
+                  </div>
+                  <div class="relative">
+                    <label for="r-unique-id" class="kh-label block text-xs leading-4 mb-1.5">Unique ID *</label>
+                    <input id="r-unique-id" name="uniqueId" type="text" inputmode="numeric" autocomplete="off" required placeholder="Enter Unique ID digits" class="kh-input w-full h-10 rounded-xl border border-white/20 bg-slate-950 pl-3 pr-10 font-mono outline-none transition-colors" />
+                    <span id="uid-icon" class="pointer-events-none absolute right-3 top-[22px] h-10 flex items-center justify-center text-sm"></span>
+                  </div>
+                </div>
+                <div class="space-y-1.5">
+                  <div id="uid-feedback" class="hidden rounded-xl border px-3 py-2 text-xs font-semibold"></div>
+                  <p class="kh-muted text-[11px] text-slate-400">${UNIQUE_ID_HELPER_NOTE}</p>
+                </div>
+                <div><label class="kh-label block text-xs mb-1">Permanent Address</label><input id="r-address" type="text" placeholder="Home city / permanent address" class="kh-input w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3" /></div>
+                <button id="r-submit" type="submit" disabled class="w-full h-11 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 disabled:cursor-not-allowed font-bold text-white mt-2">Save Renter to Flat</button>
+              </form>
+            </div>
+          </div>`;
+      }
+
+      if (m === "expenses") {
+        const expenses = state.workspace.expenses || [];
+        return `
+          <div class="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4">
+            <div class="kh-surface w-full max-w-xl rounded-3xl border border-white/20 bg-slate-900/95 text-white shadow-2xl overflow-hidden">
+              <div class="flex items-center justify-between border-b border-white/15 px-5 py-4">
+                <span class="font-bold text-amber-400">Property Expenses (Google Sheets)</span>
+                <button data-close-modal class="h-8 w-8 rounded-full bg-white/10 hover:bg-white/20">✕</button>
+              </div>
+              <div class="p-5 space-y-4 text-sm max-h-[75vh] overflow-y-auto">
+                <form id="form-add-exp" class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <input id="exp-title" required placeholder="Expense title" class="kh-input h-10 rounded-xl border border-white/20 bg-slate-950 px-3" />
+                  <input id="exp-amt" type="number" required min="1" placeholder="Amount (₹)" class="kh-input h-10 rounded-xl border border-white/20 bg-slate-950 px-3 font-mono" />
+                  <button type="submit" class="h-10 rounded-xl bg-amber-500 hover:bg-amber-400 font-bold text-slate-950">Add Expense</button>
+                </form>
+                <div class="space-y-2">
+                  ${expenses.length ? expenses.map((e) => `
+                    <div class="flex items-center justify-between rounded-xl border border-white/15 px-3.5 py-2.5">
+                      <div><div class="font-bold">${esc(e.title)}</div><div class="kh-muted text-xs">${esc(e.date || "")} · ${esc(e.category || "Maintenance")}</div></div>
+                      <div class="flex items-center gap-3">
+                        <span class="font-mono font-bold text-rose-400">₹${inr(e.amount)}</span>
+                        <button data-del-exp="${esc(e.id)}" class="text-xs text-rose-400 hover:underline">Delete</button>
+                      </div>
+                    </div>`).join("") : `<p class="kh-muted text-center py-6 text-xs">No expenses recorded yet.</p>`}
                 </div>
               </div>
-              <div class="space-y-1.5">
-                <div id="uid-feedback" class="hidden rounded-xl border px-3 py-2 text-xs font-semibold"></div>
-                <p class="text-[11px] text-slate-400">${UNIQUE_ID_HELPER_NOTE}</p>
+            </div>
+          </div>`;
+      }
+
+      if (m === "messages") {
+        const msgs = state.workspace.messages || [];
+        return `
+          <div class="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4">
+            <div class="kh-surface w-full max-w-xl rounded-3xl border border-white/20 bg-slate-900/95 text-white shadow-2xl overflow-hidden">
+              <div class="flex items-center justify-between border-b border-white/15 px-5 py-4">
+                <span class="font-bold text-sky-400">Renter Messages (Google Sheets)</span>
+                <button data-close-modal class="h-8 w-8 rounded-full bg-white/10 hover:bg-white/20">✕</button>
               </div>
-              <div>
-                <label class="block text-xs text-slate-300 mb-1">Permanent Address</label>
-                <input id="r-address" type="text" placeholder="Home city / permanent address" class="w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3 text-white" />
+              <div class="p-5 space-y-3 text-sm max-h-[75vh] overflow-y-auto">
+                <div class="space-y-2 max-h-60 overflow-y-auto">
+                  ${msgs.length ? msgs.map((x) => `
+                    <div class="rounded-xl border border-white/15 p-3">
+                      <div class="flex justify-between text-xs"><span class="font-bold text-sky-400">${esc(x.flatLabel || x.renterName || "Admin")}</span><span class="kh-muted">${esc(x.timestamp || "")}</span></div>
+                      <p class="mt-1">${esc(x.text)}</p>
+                    </div>`).join("") : `<p class="kh-muted text-center py-6 text-xs">No messages yet.</p>`}
+                </div>
+                <form id="form-send-msg" class="flex gap-2">
+                  <select id="msg-flat" class="kh-input h-10 rounded-xl border border-white/20 bg-slate-950 px-2.5 text-xs">
+                    ${flats.map((f) => `<option value="${esc(f.id)}">${esc(f.flatName)}</option>`).join("")}
+                  </select>
+                  <input id="msg-text" required placeholder="Type a message..." class="kh-input flex-1 h-10 rounded-xl border border-white/20 bg-slate-950 px-3" />
+                  <button type="submit" class="h-10 rounded-xl bg-[#007BFF] px-4 font-bold text-white">Send</button>
+                </form>
               </div>
-              <button id="r-submit" type="submit" disabled class="w-full h-11 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 disabled:cursor-not-allowed font-bold text-white mt-2">
-                Save Renter to Flat
-              </button>
-            </form>
+            </div>
+          </div>`;
+      }
+
+      if (m === "settings") {
+        return `
+          <div class="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4">
+            <div class="kh-surface w-full max-w-xl rounded-3xl border border-white/20 bg-slate-900/95 text-white shadow-2xl overflow-hidden">
+              <div class="flex items-center justify-between border-b border-white/15 px-5 py-4">
+                <span class="font-bold text-sky-400">Admin Settings</span>
+                <button data-close-modal class="h-8 w-8 rounded-full bg-white/10 hover:bg-white/20">✕</button>
+              </div>
+              <div class="p-5 space-y-5 text-sm max-h-[75vh] overflow-y-auto">
+                <form id="form-bg-url" class="space-y-2">
+                  <label class="kh-label block text-xs font-bold">Background Photo URL (Firebase)</label>
+                  <div class="flex gap-2">
+                    <input id="s-bg-url" value="${esc(state.bgUrl)}" class="kh-input flex-1 h-10 rounded-xl border border-white/20 bg-slate-950 px-3 text-xs font-mono" />
+                    <button type="submit" class="h-10 rounded-xl bg-[#007BFF] px-4 font-bold text-white">Save</button>
+                  </div>
+                </form>
+                <div class="rounded-2xl border border-rose-500/40 bg-rose-500/10 p-4 space-y-2">
+                  <div class="font-bold text-rose-400">Google Sheets Auto-Create / Reset</div>
+                  <p class="kh-muted text-xs">Automatically rebuilds all KirayaHub tabs (Properties, Flats, Bills, RenterHistory, UsedUniqueIDs, Expenses, Messages, DriveUploadsLog).</p>
+                  <button id="btn-reset-sheet" type="button" class="rounded-xl bg-rose-600 hover:bg-rose-500 px-4 py-2 text-xs font-bold text-white">Reset &amp; Auto-Create Google Sheet</button>
+                </div>
+                <div class="space-y-2">
+                  <div class="text-xs font-bold uppercase tracking-wider text-sky-400">Recent Admin Logins</div>
+                  ${(state.loginLogs || []).slice(0, 6).map((l) => `
+                    <div class="flex justify-between rounded-xl border border-white/10 px-3 py-2 text-xs">
+                      <span class="font-semibold">${esc(l.name)} (@${esc(l.username)})</span>
+                      <span class="kh-muted font-mono">${esc(l.timestamp)}</span>
+                    </div>`).join("")}
+                </div>
+              </div>
+            </div>
+          </div>`;
+      }
+
+      if (m === "profile") {
+        const s = state.session;
+        const initials = (s.name || s.username || "AD").split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+        return `
+          <div class="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4">
+            <div class="kh-surface w-full max-w-md rounded-3xl border border-white/20 bg-slate-900/95 text-white shadow-2xl overflow-hidden">
+              <div class="relative bg-gradient-to-br from-blue-600 via-indigo-600 to-violet-700 px-6 pt-6 pb-8 text-white">
+                <button data-close-modal class="absolute right-4 top-4 h-8 w-8 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center">✕</button>
+                <div class="flex items-center gap-4">
+                  <div class="h-16 w-16 rounded-2xl bg-white/20 border border-white/30 backdrop-blur-md flex items-center justify-center text-xl font-extrabold shadow-lg">${esc(initials)}</div>
+                  <div>
+                    <div class="inline-flex items-center gap-1.5 rounded-full bg-emerald-400/20 border border-emerald-300/40 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-100">● Super Admin</div>
+                    <h3 class="text-xl font-extrabold mt-1">${esc(s.name)}</h3>
+                    <p class="text-xs text-white/80 font-mono">@${esc(s.username)}</p>
+                  </div>
+                </div>
+              </div>
+              <div class="p-5 space-y-3 text-sm">
+                <div class="grid grid-cols-2 gap-2.5">
+                  <button data-prof-panel="name" class="rounded-2xl border border-white/15 bg-white/5 hover:bg-white/10 p-3 text-left"><div class="text-xs font-bold">Edit Name</div><div class="kh-muted text-[11px]">Update display name</div></button>
+                  <button data-prof-panel="username" class="rounded-2xl border border-white/15 bg-white/5 hover:bg-white/10 p-3 text-left"><div class="text-xs font-bold">Username</div><div class="kh-muted text-[11px]">@${esc(s.username)}</div></button>
+                  <button data-prof-panel="password" class="rounded-2xl border border-white/15 bg-white/5 hover:bg-white/10 p-3 text-left"><div class="text-xs font-bold">Password</div><div class="kh-muted text-[11px]">Change credentials</div></button>
+                  <button data-prof-panel="theme" class="rounded-2xl border border-white/15 bg-white/5 hover:bg-white/10 p-3 text-left"><div class="text-xs font-bold">Appearance</div><div class="kh-muted text-[11px] capitalize">${esc(state.theme)} Mode</div></button>
+                </div>
+
+                ${state.profilePanel === "theme" ? `
+                  <div class="rounded-2xl border border-white/15 p-3.5 space-y-2">
+                    <div class="text-xs font-bold">Choose Theme Mode</div>
+                    <div class="grid grid-cols-3 gap-2">
+                      ${["dark", "light", "system"].map((t) => `
+                        <button data-set-theme="${t}" class="rounded-xl border py-2 text-xs font-bold capitalize ${state.theme === t ? "border-[#007BFF] bg-[#007BFF] text-white" : "border-white/20"}">${t === "light" ? "White" : t}</button>`).join("")}
+                    </div>
+                  </div>` : ""}
+
+                ${state.profilePanel && state.profilePanel !== "theme" ? `
+                  <form id="form-prof-update" class="rounded-2xl border border-white/15 p-3.5 space-y-2">
+                    <label class="kh-label block text-xs font-bold capitalize">New ${esc(state.profilePanel)}</label>
+                    <input id="prof-val" type="${state.profilePanel === "password" ? "password" : "text"}" required value="${state.profilePanel === "name" ? esc(s.name) : state.profilePanel === "username" ? esc(s.username) : ""}" class="kh-input w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3" />
+                    <button type="submit" class="w-full h-9 rounded-xl bg-[#007BFF] font-bold text-white text-xs">Save to Firebase</button>
+                  </form>` : ""}
+
+                <button id="btn-prof-logout" class="w-full h-11 rounded-2xl bg-rose-600 hover:bg-rose-500 font-bold text-white">Sign Out</button>
+              </div>
+            </div>
+          </div>`;
+      }
+      return "";
+    }
+
+    /* ===================== INSIDE FLAT 3-TAB VIEW ===================== */
+
+    function renderInsideFlat(flat) {
+      const prop = (state.workspace.properties || []).find((p) => p.id === flat.propertyId) || {};
+      const flatBills = (state.workspace.bills || []).filter((b) => b.flatId === flat.id);
+      const flatHistory = (state.workspace.renterHistory || []).filter((h) => h.flatId === flat.id);
+      const uid = flat.uniqueId || flat.renterId || "";
+
+      return `
+        <div class="space-y-5">
+          <div class="kh-surface rounded-2xl border border-white/20 bg-slate-950/70 backdrop-blur-xl p-5 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <button id="btn-back-flats" class="text-xs font-bold text-sky-400 hover:underline mb-1">← Back to Flats</button>
+              <h2 class="text-2xl font-extrabold">${esc(flat.flatName)} — ${esc(prop.name || "")}</h2>
+              <p class="kh-muted text-xs font-mono">Renter: ${esc(flat.renterName || "Vacant")}${uid ? ` · Unique ID: ${esc(uid)}` : ""}</p>
+            </div>
+            <div class="flex gap-2">
+              ${["calculation", "profile", "history"].map((tab) => `
+                <button data-flat-tab="${tab}" class="rounded-xl px-4 py-2 text-xs font-bold capitalize ${state.flatTab === tab ? "bg-[#007BFF] text-white" : "border border-white/20 bg-white/10"}">${tab === "calculation" ? "Bill Calculation" : tab === "profile" ? "Profile & Drive" : "Renter History"}</button>`).join("")}
+            </div>
           </div>
+
+          ${state.flatTab === "calculation" ? `
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              <form id="form-save-bill" class="kh-surface rounded-2xl border border-white/20 bg-slate-950/70 p-5 space-y-3 text-sm">
+                <h3 class="font-bold text-sky-400">Generate Monthly Rent &amp; Utility Bill</h3>
+                <div class="grid grid-cols-2 gap-3">
+                  <div><label class="kh-label block text-xs mb-1">Billing Month</label><input id="b-month" value="${new Date().toLocaleString("en-IN", { month: "long", year: "numeric" })}" required class="kh-input w-full h-10 rounded-xl border border-white/20 bg-slate-900 px-3" /></div>
+                  <div><label class="kh-label block text-xs mb-1">Base Rent (₹)</label><input id="b-rent" type="number" value="${Number(flat.rentAmount || 0)}" class="kh-input w-full h-10 rounded-xl border border-white/20 bg-slate-900 px-3 font-mono" /></div>
+                </div>
+                <div class="grid grid-cols-3 gap-2">
+                  <div><label class="kh-label block text-xs mb-1">Elec Units</label><input id="b-eu" type="number" value="0" class="kh-input w-full h-9 rounded-lg border border-white/20 bg-slate-900 px-2 font-mono" /></div>
+                  <div><label class="kh-label block text-xs mb-1">PNG Units</label><input id="b-pu" type="number" value="0" class="kh-input w-full h-9 rounded-lg border border-white/20 bg-slate-900 px-2 font-mono" /></div>
+                  <div><label class="kh-label block text-xs mb-1">Water Units</label><input id="b-wu" type="number" value="0" class="kh-input w-full h-9 rounded-lg border border-white/20 bg-slate-900 px-2 font-mono" /></div>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                  <div><label class="kh-label block text-xs mb-1">Extra / Discount (₹)</label><input id="b-extra" type="number" value="0" class="kh-input w-full h-10 rounded-xl border border-white/20 bg-slate-900 px-3 font-mono" /></div>
+                  <div><label class="kh-label block text-xs mb-1">Amount Paid (₹)</label><input id="b-paid" type="number" value="0" class="kh-input w-full h-10 rounded-xl border border-white/20 bg-slate-900 px-3 font-mono" /></div>
+                </div>
+                <button type="submit" class="w-full h-11 rounded-xl bg-emerald-600 hover:bg-emerald-500 font-bold text-white">Save Bill &amp; Open UPI Receipt</button>
+              </form>
+
+              <div class="kh-surface rounded-2xl border border-white/20 bg-slate-950/70 p-5 space-y-3 text-sm">
+                <h3 class="font-bold text-amber-400">Saved Receipts (${flatBills.length})</h3>
+                ${flatBills.length ? flatBills.map((b) => `
+                  <div class="flex items-center justify-between rounded-xl border border-white/15 p-3">
+                    <div>
+                      <div class="font-bold">${esc(b.billingMonth)}</div>
+                      <div class="kh-muted text-xs font-mono">Billed: ₹${inr(b.grandTotalBilled)} · Paid: ₹${inr(b.totalAmountPaid)} · Due: ₹${inr(Math.max(0, b.closingBalance || 0))}</div>
+                    </div>
+                    <button data-open-receipt="${esc(b.id)}" class="rounded-lg bg-[#007BFF] px-3 py-1.5 text-xs font-bold text-white">UPI QR</button>
+                  </div>`).join("") : `<p class="kh-muted text-xs py-6 text-center">No bills generated yet for this flat.</p>`}
+              </div>
+            </div>` : ""}
+
+          ${state.flatTab === "profile" ? `
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              <form id="form-save-flat-profile" class="kh-surface rounded-2xl border border-white/20 bg-slate-950/70 p-5 space-y-3 text-sm">
+                <h3 class="font-bold text-sky-400">Renter Profile &amp; Utility Rates</h3>
+                <div><label class="kh-label block text-xs mb-1">Unique ID (Lifetime Locked)</label><input readonly value="${esc(uid || "—")}" class="kh-input w-full h-10 rounded-xl border border-white/15 bg-slate-900/50 px-3 font-mono text-sky-400 cursor-not-allowed" /><p class="kh-muted text-[10px] mt-1">${UNIQUE_ID_HELPER_NOTE}</p></div>
+                <div class="grid grid-cols-2 gap-3">
+                  <div><label class="kh-label block text-xs mb-1">Renter Name</label><input id="fp-name" value="${esc(flat.renterName || "")}" class="kh-input w-full h-10 rounded-xl border border-white/20 bg-slate-900 px-3" /></div>
+                  <div><label class="kh-label block text-xs mb-1">Monthly Rent (₹)</label><input id="fp-rent" type="number" value="${Number(flat.rentAmount || 0)}" class="kh-input w-full h-10 rounded-xl border border-white/20 bg-slate-900 px-3 font-mono" /></div>
+                </div>
+                <div class="grid grid-cols-3 gap-2">
+                  <div><label class="kh-label block text-xs mb-1">Elec Rate</label><input id="fp-er" type="number" value="${Number(flat.electricityFixedRate || 8)}" class="kh-input w-full h-9 rounded-lg border border-white/20 bg-slate-900 px-2 font-mono" /></div>
+                  <div><label class="kh-label block text-xs mb-1">PNG Rate</label><input id="fp-pr" type="number" value="${Number(flat.pngFixedRate || 48)}" class="kh-input w-full h-9 rounded-lg border border-white/20 bg-slate-900 px-2 font-mono" /></div>
+                  <div><label class="kh-label block text-xs mb-1">Water Rate</label><input id="fp-wr" type="number" value="${Number(flat.waterFixedRate || 30)}" class="kh-input w-full h-9 rounded-lg border border-white/20 bg-slate-900 px-2 font-mono" /></div>
+                </div>
+                <button type="submit" class="w-full h-10 rounded-xl bg-[#007BFF] font-bold text-white">Save Profile to Google Sheets</button>
+              </form>
+
+              <div class="kh-surface rounded-2xl border border-white/20 bg-slate-950/70 p-5 space-y-3 text-sm">
+                <h3 class="font-bold text-emerald-400">Google Drive Document Uploads</h3>
+                <p class="kh-muted text-xs">Uploads directly to connected Drive Folder <span class="font-mono">${GOOGLE_DRIVE_FOLDER_ID}</span>.</p>
+                ${[["renterPhoto", "Renter Photo", flat.renterPhotoUrl], ["aadhaarFront", "Aadhaar Front", flat.aadhaarFrontUrl], ["aadhaarBack", "Aadhaar Back", flat.aadhaarBackUrl]].map(([slot, label, url]) => `
+                  <div class="flex items-center justify-between rounded-xl border border-white/15 p-3">
+                    <div>
+                      <div class="font-bold text-xs">${label}</div>
+                      ${url ? `<a href="${esc(url)}" target="_blank" class="text-[11px] text-sky-400 underline">View Uploaded Photo</a>` : `<span class="kh-muted text-[11px]">Not uploaded yet</span>`}
+                    </div>
+                    <label class="cursor-pointer rounded-lg bg-emerald-600 hover:bg-emerald-500 px-3 py-1.5 text-xs font-bold text-white">
+                      Upload
+                      <input type="file" accept="image/*" data-upload-slot="${slot}" class="hidden" />
+                    </label>
+                  </div>`).join("")}
+              </div>
+            </div>` : ""}
+
+          ${state.flatTab === "history" ? `
+            <div class="kh-surface rounded-2xl border border-white/20 bg-slate-950/70 p-5 space-y-3 text-sm">
+              <h3 class="font-bold text-sky-400">Renter History (${flatHistory.length})</h3>
+              ${flatHistory.length ? flatHistory.map((h) => `
+                <div class="rounded-xl border border-white/15 p-4 flex flex-wrap justify-between gap-2">
+                  <div>
+                    <div class="font-bold">${esc(h.renterName)} <span class="text-xs font-mono text-sky-400 ml-2">Unique ID: ${esc(h.uniqueId || h.renterId)}</span></div>
+                    <div class="kh-muted text-xs font-mono">Mobile: ${esc(h.mobileNumber || "—")} · Stay: ${esc(h.joinDate || "—")} to ${esc(h.endDate || "Present")}</div>
+                  </div>
+                  <span class="rounded-lg bg-emerald-500/20 px-2.5 py-1 text-xs font-bold text-emerald-300 h-fit">${esc(h.status || "Active")}</span>
+                </div>`).join("") : `<p class="kh-muted text-xs py-6 text-center">No renter history recorded yet.</p>`}
+            </div>` : ""}
         </div>`;
     }
 
+    /* ===================== ADD RENTER REAL-TIME UNIQUE ID WIRING ===================== */
+
     function wireAddRenterModal() {
-      const closeBtn = document.getElementById("close-add-renter");
       const form = document.getElementById("add-renter-form");
       const uidInput = document.getElementById("r-unique-id");
       const uidIcon = document.getElementById("uid-icon");
@@ -280,7 +633,6 @@
       function setStatus(status, message) {
         currentStatus = status;
         uidInput.classList.remove("uid-taken", "uid-available");
-        uidFeedback.classList.add("hidden");
         uidFeedback.className = "rounded-xl border px-3 py-2 text-xs font-semibold";
         uidIcon.textContent = "";
 
@@ -288,22 +640,22 @@
           uidInput.classList.add("uid-taken");
           uidIcon.textContent = "❌";
           uidFeedback.textContent = `❌ ${message || UNIQUE_ID_TAKEN_MSG}`;
-          uidFeedback.classList.add("border-red-500/50", "bg-red-500/15", "text-red-300");
+          uidFeedback.classList.add("border-red-500/50", "bg-red-500/15", "text-red-300", "kh-uid-err");
           submitBtn.disabled = true;
         } else if (status === "available") {
           uidInput.classList.add("uid-available");
           uidIcon.textContent = "✅";
           uidFeedback.textContent = `✅ ${message || UNIQUE_ID_AVAILABLE_MSG}`;
-          uidFeedback.classList.add("border-emerald-500/50", "bg-emerald-500/15", "text-emerald-300");
+          uidFeedback.classList.add("border-emerald-500/50", "bg-emerald-500/15", "text-emerald-300", "kh-uid-ok");
           submitBtn.disabled = (state.workspace.flats || []).length === 0;
         } else if (status === "checking") {
           uidIcon.textContent = "⏳";
           uidFeedback.textContent = "Checking Unique ID in Google Sheets...";
-          uidFeedback.classList.add("border-sky-500/35", "bg-sky-500/10", "text-sky-200");
+          uidFeedback.classList.add("border-sky-500/35", "bg-sky-500/10", "text-sky-300");
           submitBtn.disabled = true;
         } else if (status === "error") {
           uidFeedback.textContent = message || "Unable to verify Unique ID in Google Sheets.";
-          uidFeedback.classList.add("border-amber-500/50", "bg-amber-500/15", "text-amber-200");
+          uidFeedback.classList.add("border-amber-500/50", "bg-amber-500/15", "text-amber-300");
           submitBtn.disabled = true;
         } else {
           uidFeedback.classList.add("hidden");
@@ -315,16 +667,9 @@
         const cleaned = normalizeUid(uidInput.value);
         if (uidInput.value !== cleaned) uidInput.value = cleaned;
         clearTimeout(debounceTimer);
-        if (!cleaned) {
-          checkSeq++;
-          setStatus("idle", "");
-          return;
-        }
-        if (isUidTakenLocally(cleaned)) {
-          checkSeq++;
-          setStatus("taken", UNIQUE_ID_TAKEN_MSG);
-          return;
-        }
+        if (!cleaned) { checkSeq++; setStatus("idle", ""); return; }
+        if (isUidTakenLocally(cleaned)) { checkSeq++; setStatus("taken", UNIQUE_ID_TAKEN_MSG); return; }
+
         const seq = ++checkSeq;
         setStatus("checking", "");
         debounceTimer = setTimeout(async () => {
@@ -332,26 +677,15 @@
             const res = await callGas("check_unique_id", { uniqueId: cleaned });
             if (seq !== checkSeq) return;
             const data = res && res.data ? res.data : res;
-            if (!res || res.ok === false) {
-              setStatus("error", (res && res.error) || "Unable to verify Unique ID.");
-              return;
-            }
-            if (data.taken || data.available === false) {
-              setStatus("taken", UNIQUE_ID_TAKEN_MSG);
-            } else {
-              setStatus("available", UNIQUE_ID_AVAILABLE_MSG);
-            }
+            if (!res || res.ok === false) { setStatus("error", (res && res.error) || "Unable to verify Unique ID."); return; }
+            if (data.taken || data.available === false) setStatus("taken", UNIQUE_ID_TAKEN_MSG);
+            else setStatus("available", UNIQUE_ID_AVAILABLE_MSG);
           } catch (err) {
             if (seq !== checkSeq) return;
             setStatus("error", err && err.message ? err.message : "Network error checking Unique ID.");
           }
         }, 220);
       });
-
-      closeBtn.onclick = () => {
-        state.addRenterOpen = false;
-        render();
-      };
 
       form.onsubmit = async (e) => {
         e.preventDefault();
@@ -390,9 +724,25 @@
             return;
           }
           state.workspace.flats = state.workspace.flats.map((f) => (f.id === flatId ? updatedFlat : f));
+          state.workspace.renterHistory.unshift({
+            id: `hist_${Date.now()}`,
+            renterId: uniqueId,
+            uniqueId,
+            propertyId: updatedFlat.propertyId,
+            propertyName: parentProp ? parentProp.name : "",
+            flatId: updatedFlat.id,
+            flatName: updatedFlat.flatName,
+            renterName: updatedFlat.renterName,
+            status: "Active",
+            mobileNumber: updatedFlat.mobileNumber,
+            aadhaarNumber: updatedFlat.aadhaarNumber,
+            joinDate: updatedFlat.joinDate,
+            endDate: "",
+            rentAmount: updatedFlat.rentAmount || 0
+          });
           state.workspace.usedUniqueIds = Array.from(new Set([...(state.workspace.usedUniqueIds || []), uniqueId]));
-          localStorage.setItem("kh_s2_work", JSON.stringify(state.workspace));
-          state.addRenterOpen = false;
+          saveWorkLocal();
+          state.activeModal = null;
           notify(`Renter "${updatedFlat.renterName}" (Unique ID: ${uniqueId}) saved to Google Sheets.`);
           render();
         } catch (err) {
@@ -402,13 +752,17 @@
       };
     }
 
+    /* ===================== MAIN RENDER ===================== */
+
     function render() {
+      applyTheme();
       document.getElementById("bg-layer").style.backgroundImage = `url(${state.bgUrl})`;
       const root = document.getElementById("app");
+
       if (!state.session) {
         root.innerHTML = `
           <div class="min-h-screen flex items-center justify-center p-4">
-            <div class="w-full max-w-[420px] rounded-[28px] border border-white/25 bg-slate-950/50 backdrop-blur-xl p-9 shadow-2xl">
+            <div class="w-full max-w-[420px] rounded-[28px] border border-white/25 bg-slate-950/60 backdrop-blur-xl p-9 shadow-2xl text-white">
               <div class="text-center mb-8">
                 <h1 class="text-4xl font-extrabold tracking-tight"><span style="color:#007BFF">Kiraya</span><span style="color:#FFC107">Hub</span></h1>
                 <p class="text-xs uppercase tracking-[0.25em] text-slate-200/80 mt-2 font-semibold">Admin Control Panel</p>
@@ -416,7 +770,7 @@
               <form id="login-form" class="space-y-4">
                 <input id="l-user" type="text" placeholder="Username" class="glass-input w-full h-12 rounded-full border border-white/30 bg-white/15 px-5 text-white placeholder:text-white/70 outline-none focus:border-[#007BFF]" />
                 <div class="relative">
-                  <input id="l-pass" type="password" placeholder="Password" class="glass-input w-full h-12 rounded-full border border-white/30 bg-white/15 px-5 pr-12 text-white placeholder:text-white/70 outline-none focus:border-[#007BFF]" />
+                  <input id="l-pass" type="password" placeholder="Password" class="glass-input w-full h-12 rounded-full border border-white/30 bg-white/15 px-5 pr-14 text-white placeholder:text-white/70 outline-none focus:border-[#007BFF]" />
                   <button type="button" id="toggle-eye" class="absolute right-4 top-1/2 -translate-y-1/2 text-xs text-white/80">Show</button>
                 </div>
                 <div id="l-err" class="hidden rounded-xl border border-rose-400/50 bg-rose-950/75 px-4 py-2 text-center text-sm font-semibold text-rose-100">Invalid Credentials</div>
@@ -424,6 +778,7 @@
               </form>
             </div>
           </div>`;
+
         const userEl = document.getElementById("l-user");
         const passEl = document.getElementById("l-pass");
         let autoTimer = null;
@@ -447,7 +802,8 @@
             loggingIn = false;
             return;
           }
-          state.session = { name: match.name || match.username, username: match.username };
+          state.session = { id: match.id, name: match.name || match.username, username: match.username };
+          localStorage.setItem("kh_s2_session", JSON.stringify(state.session));
           const log = { name: state.session.name, username: match.username, timestamp: new Date().toLocaleString("en-IN") };
           state.loginLogs.unshift(log);
           localStorage.setItem("kh_s2_logs", JSON.stringify(state.loginLogs));
@@ -472,76 +828,88 @@
 
         userEl.oninput = checkAuto;
         passEl.oninput = checkAuto;
-        document.getElementById("toggle-eye").onclick = () => {
-          passEl.type = passEl.type === "password" ? "text" : "password";
-        };
-        document.getElementById("login-form").onsubmit = (e) => {
-          e.preventDefault();
-          attemptLogin(true);
-        };
+        document.getElementById("toggle-eye").onclick = () => { passEl.type = passEl.type === "password" ? "text" : "password"; };
+        document.getElementById("login-form").onsubmit = (e) => { e.preventDefault(); attemptLogin(true); };
         return;
       }
 
       const pnl = computePnL();
       const props = state.workspace.properties || [];
       const activeProp = props.find((p) => p.id === state.selectedPropertyId) || props[0];
+      const activeFlat = (state.workspace.flats || []).find((f) => f.id === state.selectedFlatId);
       const flats = (state.workspace.flats || []).filter((f) => (!activeProp || f.propertyId === activeProp.id) && (!state.search || (f.flatName || "").toLowerCase().includes(state.search) || (f.renterName || "").toLowerCase().includes(state.search) || String(f.uniqueId || f.renterId || "").includes(state.search)));
 
       root.innerHTML = `
-        <header class="sticky top-0 z-30 border-b border-white/15 bg-slate-950/75 backdrop-blur-xl px-5 py-3 flex flex-wrap items-center justify-between gap-3">
+        <header class="kh-header sticky top-0 z-30 border-b border-white/15 bg-slate-950/75 backdrop-blur-xl px-5 py-3 flex flex-wrap items-center justify-between gap-3">
           <div class="flex items-center gap-2 cursor-pointer" id="brand-home">
             <span class="text-2xl font-extrabold"><span style="color:#007BFF">Kiraya</span><span style="color:#FFC107">Hub</span></span>
             <span class="h-2.5 w-2.5 rounded-full bg-emerald-400"></span>
           </div>
-          <input id="global-search" value="${state.search}" placeholder="Search properties, flats, renters, Unique ID..." class="h-10 w-72 rounded-full border border-white/25 bg-white/10 px-4 text-sm text-white outline-none" />
-          <div class="flex items-center gap-2">
-            <div class="rounded-full border border-white/15 bg-slate-900 px-3.5 py-1.5 text-xs font-mono font-bold">
+          <input id="global-search" value="${esc(state.search)}" placeholder="Search properties, flats, renters, Unique ID..." class="kh-input h-10 w-72 rounded-full border border-white/25 bg-white/10 px-4 text-sm outline-none" />
+          <div class="flex items-center gap-2 relative">
+            <div class="kh-surface rounded-full border border-white/15 bg-slate-900 px-3.5 py-1.5 text-xs font-mono font-bold">
               <span class="text-emerald-400">Profit: ₹${inr(pnl.profit)}</span> | <span class="text-rose-400">Loss: ₹${inr(pnl.loss)}</span>
             </div>
-            <button id="btn-add-renter" class="rounded-full bg-emerald-600 hover:bg-emerald-500 px-3.5 py-2 text-xs font-bold text-white">+ Add Renter</button>
-            <button id="btn-logout" class="rounded-full border border-rose-400/35 bg-rose-500/20 px-3.5 py-2 text-xs font-bold text-rose-100">Logout</button>
+            <button data-open-modal="messages" class="kh-surface rounded-full border border-white/20 bg-white/10 hover:bg-white/20 px-3 py-2 text-xs font-bold">Messages</button>
+            <button data-open-modal="expenses" class="kh-surface rounded-full border border-white/20 bg-white/10 hover:bg-white/20 px-3 py-2 text-xs font-bold">Expenses</button>
+            <div class="relative">
+              <button id="btn-plus" class="h-9 w-9 rounded-full bg-emerald-600 hover:bg-emerald-500 font-extrabold text-white text-lg flex items-center justify-center">+</button>
+              ${state.plusOpen ? `
+                <div class="kh-surface absolute right-0 mt-2 w-52 rounded-2xl border border-white/20 bg-slate-900/95 p-2 shadow-2xl z-40 space-y-1 text-xs font-bold">
+                  <button data-open-modal="addProperty" class="w-full text-left rounded-xl px-3 py-2 hover:bg-white/10">🏢 Add Property</button>
+                  <button data-open-modal="addFlat" class="w-full text-left rounded-xl px-3 py-2 hover:bg-white/10">🚪 Add Flat</button>
+                  <button data-open-modal="addRenter" class="w-full text-left rounded-xl px-3 py-2 hover:bg-white/10 text-emerald-400">👤 Add Renters (Unique ID)</button>
+                  <button data-open-modal="editProperty" class="w-full text-left rounded-xl px-3 py-2 hover:bg-white/10 text-amber-400">✏️ Edit Property</button>
+                </div>` : ""}
+            </div>
+            <button data-open-modal="settings" class="kh-surface rounded-full border border-white/20 bg-white/10 hover:bg-white/20 px-3 py-2 text-xs font-bold">Settings</button>
+            <button data-open-modal="profile" class="rounded-full bg-[#007BFF] hover:bg-blue-500 px-3.5 py-2 text-xs font-bold text-white">Profile</button>
           </div>
         </header>
+
         <main class="max-w-7xl mx-auto p-5 space-y-6">
-          <div id="prop-scroll" class="flex flex-nowrap gap-3 overflow-x-auto pb-2">
-            ${props.map((p) => `
-              <button data-prop="${p.id}" class="prop-pill shrink-0 min-w-[260px] text-left rounded-2xl border p-4 backdrop-blur-xl ${activeProp && activeProp.id === p.id ? "border-[#007BFF] bg-[#007BFF]/25" : "border-white/20 bg-slate-950/60"}">
-                <div class="font-bold">${p.name}</div>
-                <div class="text-xs font-mono text-amber-300 mt-1">UPI: ${p.upiId || "—"}</div>
-              </button>`).join("")}
-          </div>
-          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            ${flats.map((f) => {
-              const meta = getFlatCardMeta(f);
-              const uid = f.uniqueId || f.renterId || "";
-              return `
-                <div data-flat="${f.id}" class="flat-card cursor-pointer rounded-2xl border p-5 shadow-lg ${meta.cls}">
-                  <div class="flex justify-between items-start">
-                    <div>
-                      <h3 class="text-lg font-extrabold">${f.flatName}</h3>
-                      <p class="text-sm font-mono font-semibold">Rent: ₹${inr(f.rentAmount)}/mo</p>
+          ${activeFlat ? renderInsideFlat(activeFlat) : `
+            <div id="prop-scroll" class="flex flex-nowrap gap-3 overflow-x-auto pb-2">
+              ${props.length ? props.map((p) => `
+                <button data-prop="${esc(p.id)}" class="prop-pill kh-surface shrink-0 min-w-[260px] text-left rounded-2xl border p-4 backdrop-blur-xl ${activeProp && activeProp.id === p.id ? "border-[#007BFF] bg-[#007BFF]/25" : "border-white/20 bg-slate-950/60"}">
+                  <div class="font-bold">${esc(p.name)}</div>
+                  <div class="text-xs font-mono text-amber-400 mt-1">UPI: ${esc(p.upiId || "—")}</div>
+                </button>`).join("") : `<div class="kh-surface rounded-2xl border border-white/20 bg-slate-950/60 p-5 text-sm">Click <b>+</b> in the top bar to add your first Property &amp; Flat to Google Sheets.</div>`}
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              ${flats.map((f) => {
+                const meta = getFlatCardMeta(f);
+                const uid = f.uniqueId || f.renterId || "";
+                return `
+                  <div data-flat="${esc(f.id)}" class="flat-card cursor-pointer rounded-2xl border p-5 shadow-lg transition hover:-translate-y-0.5 ${meta.cls}">
+                    <div class="flex justify-between items-start">
+                      <div>
+                        <h3 class="text-lg font-extrabold">${esc(f.flatName)}</h3>
+                        <p class="text-sm font-mono font-semibold">Rent: ₹${inr(f.rentAmount)}/mo</p>
+                      </div>
+                      <span class="rounded-lg px-2.5 py-1 text-xs font-bold bg-slate-900/10">${meta.badge}</span>
                     </div>
-                    <span class="rounded-lg px-2.5 py-1 text-xs font-bold bg-slate-900/10">${meta.badge}</span>
-                  </div>
-                  <p class="mt-4 text-sm font-bold">${f.renterName || "Vacant"}</p>
-                  ${uid ? `<p class="text-xs font-mono opacity-80">Unique ID: ${uid}</p>` : ""}
-                  <div class="mt-4 pt-3 border-t border-slate-900/15 text-xs space-y-1">
-                    <div class="font-bold font-mono">${meta.statusText}</div>
-                    <div class="opacity-80">Latest Receipt: ${meta.latest ? meta.latest.billingMonth : "None"}</div>
-                  </div>
-                </div>`;
-            }).join("")}
-          </div>
+                    <p class="mt-4 text-sm font-bold">${esc(f.renterName || "Vacant")}</p>
+                    ${uid ? `<p class="text-xs font-mono opacity-80">Unique ID: ${esc(uid)}</p>` : ""}
+                    <div class="mt-4 pt-3 border-t border-slate-900/15 text-xs space-y-1">
+                      <div class="font-bold font-mono">${meta.statusText}</div>
+                      <div class="opacity-80">Latest Receipt: ${meta.latest ? esc(meta.latest.billingMonth) : "None"}</div>
+                    </div>
+                  </div>`;
+              }).join("")}
+            </div>`}
         </main>
-        ${state.addRenterOpen ? renderAddRenterModal() : ""}
+
+        ${renderActiveModal()}
         ${state.receiptBill ? `
           <div class="fixed inset-0 z-50 bg-slate-950/80 flex items-center justify-center p-4">
-            <div class="w-full max-w-md rounded-3xl border border-white/20 bg-slate-900 p-6 text-center space-y-3">
-              <h3 class="text-lg font-extrabold">${state.receiptBill.flatName} — ${state.receiptBill.billingMonth}</h3>
-              <p class="text-xs text-slate-300">Pay UPI Name: ${state.receiptBill.upiDisplayName} · ${state.receiptBill.ownerPhone}</p>
+            <div class="kh-surface w-full max-w-md rounded-3xl border border-white/20 bg-slate-900 p-6 text-center space-y-3">
+              <h3 class="text-lg font-extrabold">${esc(state.receiptBill.flatName)} — ${esc(state.receiptBill.billingMonth)}</h3>
+              <p class="kh-muted text-xs">Pay UPI Name: ${esc(state.receiptBill.upiDisplayName || "")} · ${esc(state.receiptBill.ownerPhone || "")}</p>
               <canvas id="upi-qr" class="mx-auto rounded-xl bg-white p-2"></canvas>
-              <p class="text-xs font-mono text-amber-300">Scan QR Code to Pay via UPI: ${state.receiptBill.upiId}</p>
-              <button id="close-receipt" class="rounded-xl bg-[#007BFF] px-5 py-2 text-xs font-bold">Close</button>
+              <p class="text-xs font-mono text-amber-400">Scan QR Code to Pay via UPI: ${esc(state.receiptBill.upiId || "")}</p>
+              <p class="text-xs font-mono">Billed: ₹${inr(state.receiptBill.grandTotalBilled)} · Paid: ₹${inr(state.receiptBill.totalAmountPaid)} · Due: ₹${inr(Math.max(0, state.receiptBill.closingBalance || 0))}</p>
+              <button id="close-receipt" class="rounded-xl bg-[#007BFF] px-5 py-2 text-xs font-bold text-white">Close</button>
             </div>
           </div>` : ""}`;
 
@@ -555,29 +923,337 @@
         }, { passive: false });
       }
 
-      document.getElementById("brand-home").onclick = () => { render(); };
-      document.getElementById("btn-logout").onclick = () => { state.session = null; render(); };
-      document.getElementById("btn-add-renter").onclick = () => { state.addRenterOpen = true; render(); };
+      document.getElementById("brand-home").onclick = () => { state.selectedFlatId = null; state.plusOpen = false; render(); };
+      document.getElementById("btn-plus").onclick = () => { state.plusOpen = !state.plusOpen; render(); };
       document.getElementById("global-search").oninput = (e) => { state.search = e.target.value.toLowerCase(); render(); };
+
+      document.querySelectorAll("[data-open-modal]").forEach((el) => {
+        el.onclick = () => { state.plusOpen = false; state.profilePanel = null; state.activeModal = el.dataset.openModal; render(); };
+      });
+      document.querySelectorAll("[data-close-modal]").forEach((el) => {
+        el.onclick = () => { state.activeModal = null; state.profilePanel = null; render(); };
+      });
       document.querySelectorAll(".prop-pill").forEach((el) => {
         el.onclick = () => { state.selectedPropertyId = el.dataset.prop; render(); };
       });
       document.querySelectorAll(".flat-card").forEach((el) => {
+        el.onclick = () => { state.selectedFlatId = el.dataset.flat; state.flatTab = "calculation"; render(); };
+      });
+
+      const backBtn = document.getElementById("btn-back-flats");
+      if (backBtn) backBtn.onclick = () => { state.selectedFlatId = null; render(); };
+      document.querySelectorAll("[data-flat-tab]").forEach((el) => {
+        el.onclick = () => { state.flatTab = el.dataset.flatTab; render(); };
+      });
+      document.querySelectorAll("[data-open-receipt]").forEach((el) => {
         el.onclick = () => {
-          const bill = (state.workspace.bills || []).find((b) => b.flatId === el.dataset.flat);
-          if (bill) { state.receiptBill = bill; render(); }
+          state.receiptBill = (state.workspace.bills || []).find((b) => b.id === el.dataset.openReceipt) || null;
+          render();
         };
       });
-      if (state.addRenterOpen) wireAddRenterModal();
+
+      const fAddProp = document.getElementById("form-add-prop");
+      if (fAddProp) {
+        fAddProp.onsubmit = async (e) => {
+          e.preventDefault();
+          const name = document.getElementById("p-name").value.trim();
+          if ((state.workspace.properties || []).some((p) => p.name.trim().toLowerCase() === name.toLowerCase())) {
+            return notify("A property with this name already exists.");
+          }
+          const created = {
+            id: `prop_${Date.now()}`,
+            name,
+            address: document.getElementById("p-addr").value.trim(),
+            upiId: document.getElementById("p-upi").value.trim(),
+            upiDisplayName: document.getElementById("p-upiname").value.trim() || name,
+            ownerPhone: document.getElementById("p-phone").value.trim(),
+            createdAt: new Date().toISOString().slice(0, 10)
+          };
+          state.workspace.properties.unshift(created);
+          state.selectedPropertyId = created.id;
+          state.activeModal = null;
+          await callGas("add_property", { property: created });
+          notify(`Property "${name}" saved to Google Sheets.`);
+          render();
+        };
+      }
+
+      const fEditProp = document.getElementById("form-edit-prop");
+      if (fEditProp) {
+        document.getElementById("ep-id").onchange = (e) => { state.selectedPropertyId = e.target.value; render(); };
+        fEditProp.onsubmit = async (e) => {
+          e.preventDefault();
+          const id = document.getElementById("ep-id").value;
+          const old = state.workspace.properties.find((p) => p.id === id);
+          if (!old) return;
+          const updated = {
+            ...old,
+            name: document.getElementById("ep-name").value.trim(),
+            address: document.getElementById("ep-addr").value.trim(),
+            upiId: document.getElementById("ep-upi").value.trim(),
+            ownerPhone: document.getElementById("ep-phone").value.trim()
+          };
+          state.workspace.properties = state.workspace.properties.map((p) => (p.id === id ? updated : p));
+          state.activeModal = null;
+          await callGas("edit_property", { property: updated });
+          notify(`Property "${updated.name}" updated in Google Sheets.`);
+          render();
+        };
+      }
+
+      const fAddFlat = document.getElementById("form-add-flat");
+      if (fAddFlat) {
+        fAddFlat.onsubmit = async (e) => {
+          e.preventDefault();
+          const created = {
+            id: `flat_${Date.now()}`,
+            propertyId: document.getElementById("f-prop").value,
+            flatName: document.getElementById("f-name").value.trim(),
+            rentAmount: Number(document.getElementById("f-rent").value || 0),
+            renterName: "",
+            renterId: "",
+            uniqueId: "",
+            renterStatus: "Vacant",
+            electricityFixedRate: 8,
+            pngFixedRate: 48,
+            waterFixedRate: 30
+          };
+          state.workspace.flats.unshift(created);
+          state.selectedPropertyId = created.propertyId;
+          state.activeModal = null;
+          await callGas("add_flat", { flat: created });
+          notify(`Flat "${created.flatName}" saved to Google Sheets.`);
+          render();
+        };
+      }
+
+      if (state.activeModal === "addRenter") wireAddRenterModal();
+
+      const fExp = document.getElementById("form-add-exp");
+      if (fExp) {
+        fExp.onsubmit = async (e) => {
+          e.preventDefault();
+          const exp = {
+            id: `exp_${Date.now()}`,
+            propertyId: state.selectedPropertyId || "",
+            propertyName: activeProp ? activeProp.name : "",
+            category: "Maintenance",
+            title: document.getElementById("exp-title").value.trim(),
+            amount: Number(document.getElementById("exp-amt").value || 0),
+            date: new Date().toISOString().slice(0, 10),
+            mode: "UPI"
+          };
+          state.workspace.expenses.unshift(exp);
+          await callGas("add_expense", { expense: exp });
+          notify("Expense saved to Google Sheets.");
+          render();
+        };
+      }
+      document.querySelectorAll("[data-del-exp]").forEach((el) => {
+        el.onclick = async () => {
+          const id = el.dataset.delExp;
+          state.workspace.expenses = state.workspace.expenses.filter((x) => x.id !== id);
+          await callGas("delete_expense", { expenseId: id });
+          render();
+        };
+      });
+
+      const fMsg = document.getElementById("form-send-msg");
+      if (fMsg) {
+        fMsg.onsubmit = async (e) => {
+          e.preventDefault();
+          const fId = document.getElementById("msg-flat").value;
+          const fl = state.workspace.flats.find((x) => x.id === fId);
+          const msg = {
+            id: `msg_${Date.now()}`,
+            propertyId: fl ? fl.propertyId : "",
+            flatId: fId,
+            flatLabel: fl ? fl.flatName : "General",
+            renterName: fl ? fl.renterName : "",
+            sender: "admin",
+            text: document.getElementById("msg-text").value.trim(),
+            timestamp: new Date().toLocaleString("en-IN"),
+            unread: false
+          };
+          state.workspace.messages.unshift(msg);
+          await callGas("send_message", { message: msg });
+          notify("Message saved to Google Sheets.");
+          render();
+        };
+      }
+
+      const fBg = document.getElementById("form-bg-url");
+      if (fBg) {
+        fBg.onsubmit = async (e) => {
+          e.preventDefault();
+          state.bgUrl = document.getElementById("s-bg-url").value.trim() || DEFAULT_BG;
+          localStorage.setItem("kh_s2_bg", state.bgUrl);
+          if (db) await setDoc(doc(db, "app_config", "background"), { imageUrl: state.bgUrl }, { merge: true }).catch(() => {});
+          notify("Background photo updated.");
+          render();
+        };
+      }
+      const btnResetSheet = document.getElementById("btn-reset-sheet");
+      if (btnResetSheet) {
+        btnResetSheet.onclick = async () => {
+          const res = await callGas("reset_all_sheets");
+          if (res && res.ok) {
+            state.workspace = { properties: [], flats: [], bills: [], expenses: [], messages: [], renterHistory: [], usedUniqueIds: [] };
+            saveWorkLocal();
+            notify("Google Sheet reset & all KirayaHub tabs auto-created.");
+            render();
+          }
+        };
+      }
+
+      document.querySelectorAll("[data-prof-panel]").forEach((el) => {
+        el.onclick = () => { state.profilePanel = state.profilePanel === el.dataset.profPanel ? null : el.dataset.profPanel; render(); };
+      });
+      document.querySelectorAll("[data-set-theme]").forEach((el) => {
+        el.onclick = () => {
+          state.theme = el.dataset.setTheme;
+          localStorage.setItem("kh_s2_theme", state.theme);
+          if (db && state.session?.id) updateDoc(doc(db, "admins", state.session.id), { themePreference: state.theme }).catch(() => {});
+          applyTheme();
+          render();
+        };
+      });
+      const fProf = document.getElementById("form-prof-update");
+      if (fProf) {
+        fProf.onsubmit = async (e) => {
+          e.preventDefault();
+          const val = document.getElementById("prof-val").value.trim();
+          if (!val) return;
+          const patch = { [state.profilePanel]: state.profilePanel === "username" ? val.toLowerCase() : val };
+          if (db && state.session?.id) await updateDoc(doc(db, "admins", state.session.id), patch).catch(() => {});
+          if (patch.name) state.session.name = patch.name;
+          if (patch.username) state.session.username = patch.username;
+          localStorage.setItem("kh_s2_session", JSON.stringify(state.session));
+          state.profilePanel = null;
+          notify("Admin profile updated.");
+          render();
+        };
+      }
+      const btnProfLogout = document.getElementById("btn-prof-logout");
+      if (btnProfLogout) {
+        btnProfLogout.onclick = () => {
+          state.session = null;
+          state.activeModal = null;
+          localStorage.removeItem("kh_s2_session");
+          render();
+        };
+      }
+
+      const fBill = document.getElementById("form-save-bill");
+      if (fBill && activeFlat) {
+        fBill.onsubmit = async (e) => {
+          e.preventDefault();
+          const prop = state.workspace.properties.find((p) => p.id === activeFlat.propertyId) || {};
+          const baseRent = Number(document.getElementById("b-rent").value || 0);
+          const eu = Number(document.getElementById("b-eu").value || 0);
+          const pu = Number(document.getElementById("b-pu").value || 0);
+          const wu = Number(document.getElementById("b-wu").value || 0);
+          const extra = Number(document.getElementById("b-extra").value || 0);
+          const paid = Number(document.getElementById("b-paid").value || 0);
+          const ec = eu * Number(activeFlat.electricityFixedRate || 8);
+          const pc = pu * Number(activeFlat.pngFixedRate || 48);
+          const wc = wu * Number(activeFlat.waterFixedRate || 30);
+          const total = baseRent + ec + pc + wc + extra;
+          const closing = total - paid;
+          const bill = {
+            id: `bill_${Date.now()}`,
+            propertyId: activeFlat.propertyId,
+            propertyName: prop.name || "",
+            flatId: activeFlat.id,
+            flatName: activeFlat.flatName,
+            renterId: activeFlat.uniqueId || activeFlat.renterId || "",
+            renterName: activeFlat.renterName || "",
+            billingMonth: document.getElementById("b-month").value.trim(),
+            billingDate: new Date().toISOString().slice(0, 10),
+            baseRent,
+            electricity: { units: eu, charge: ec },
+            pngGas: { units: pu, charge: pc },
+            water: { units: wu, charge: wc },
+            netAdditional: extra,
+            grandTotalBilled: total,
+            totalAmountPaid: paid,
+            closingBalance: closing,
+            status: closing > 0 ? "Due" : "Paid",
+            upiId: prop.upiId || "",
+            upiDisplayName: prop.upiDisplayName || prop.name || "",
+            ownerPhone: prop.ownerPhone || ""
+          };
+          state.workspace.bills.unshift(bill);
+          await callGas("save_bill", { bill });
+          state.receiptBill = bill;
+          notify("Bill saved to Google Sheets.");
+          render();
+        };
+      }
+
+      const fFlatProf = document.getElementById("form-save-flat-profile");
+      if (fFlatProf && activeFlat) {
+        fFlatProf.onsubmit = async (e) => {
+          e.preventDefault();
+          const updated = {
+            ...activeFlat,
+            renterName: document.getElementById("fp-name").value.trim(),
+            rentAmount: Number(document.getElementById("fp-rent").value || 0),
+            electricityFixedRate: Number(document.getElementById("fp-er").value || 8),
+            pngFixedRate: Number(document.getElementById("fp-pr").value || 48),
+            waterFixedRate: Number(document.getElementById("fp-wr").value || 30)
+          };
+          state.workspace.flats = state.workspace.flats.map((f) => (f.id === activeFlat.id ? updated : f));
+          await callGas("save_flat", { flat: updated });
+          notify("Flat profile saved to Google Sheets.");
+          render();
+        };
+      }
+
+      document.querySelectorAll("[data-upload-slot]").forEach((inp) => {
+        inp.onchange = async (e) => {
+          const file = e.target.files && e.target.files[0];
+          if (!file || !activeFlat) return;
+          const slot = inp.dataset.uploadSlot;
+          notify("Uploading photo to Google Drive...");
+          const reader = new FileReader();
+          reader.onload = async () => {
+            const base64 = String(reader.result || "").split(",")[1] || "";
+            const res = await callGas("upload_drive_file", {
+              folderId: GOOGLE_DRIVE_FOLDER_ID,
+              category: slot,
+              flatId: activeFlat.id,
+              label: `${activeFlat.flatName}_${slot}`,
+              fileName: file.name,
+              mimeType: file.type || "image/jpeg",
+              fileBase64: base64
+            });
+            const url = (res && res.data && (res.data.directUrl || res.data.fileUrl)) || res.directUrl || res.fileUrl;
+            if (url) {
+              const field = slot === "renterPhoto" ? "renterPhotoUrl" : slot === "aadhaarFront" ? "aadhaarFrontUrl" : "aadhaarBackUrl";
+              const updated = { ...activeFlat, [field]: url };
+              state.workspace.flats = state.workspace.flats.map((f) => (f.id === activeFlat.id ? updated : f));
+              await callGas("save_flat", { flat: updated });
+              notify("Photo uploaded to Google Drive & linked in Sheets.");
+              render();
+            } else {
+              notify("Upload failed — check Apps Script Web App deployment.");
+            }
+          };
+          reader.readAsDataURL(file);
+        };
+      });
+
       if (state.receiptBill && window.QRCode) {
         const b = state.receiptBill;
-        const amt = b.closingBalance > 0 ? b.closingBalance : b.grandTotalBilled;
-        const uri = `upi://pay?pa=${encodeURIComponent(b.upiId)}&pn=${encodeURIComponent(b.upiDisplayName)}&am=${amt.toFixed(2)}&cu=INR`;
+        const amt = Math.max(0, b.closingBalance > 0 ? b.closingBalance : b.grandTotalBilled);
+        const uri = `upi://pay?pa=${encodeURIComponent(b.upiId || "")}&pn=${encodeURIComponent(b.upiDisplayName || "")}&am=${amt.toFixed(2)}&cu=INR`;
         window.QRCode.toCanvas(document.getElementById("upi-qr"), uri, { width: 190 });
         document.getElementById("close-receipt").onclick = () => { state.receiptBill = null; render(); };
       }
     }
 
+    if (state.session) hydrateWorkspaceFromSheets();
     render();
   </script>
 </body>
