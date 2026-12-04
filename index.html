@@ -3963,5 +3963,3780 @@
   </div>
 
   <!-- SCRIPT_HERE -->
+  <script>
+    (function () {
+      "use strict";
+
+      /* ======================================================================
+         1. CONFIGURATION (FIREBASE PART A + GOOGLE APPS SCRIPT PART B)
+         ====================================================================== */
+      const FIREBASE_CONFIG = {
+        apiKey: "AIzaSyDBIXE4m7J7DjfHzzC1Ch3bBW43r4JrZ_s",
+        authDomain: "kirayahub-3ad7c.firebaseapp.com",
+        projectId: "kirayahub-3ad7c",
+        storageBucket: "kirayahub-3ad7c.firebasestorage.app",
+        messagingSenderId: "141520570952",
+        appId: "1:141520570952:web:eaa82d621469bca45ee67d",
+        measurementId: "G-T50BX6X44G",
+      };
+
+      const GOOGLE_APPS_SCRIPT_URL =
+        "https://script.google.com/macros/s/AKfycbxdP-IGfc06RaGbc42RFCAOmjqk2jp35woL_wR50ij5EPBdMNnOI_q7Rw2zMrNBJYZw1A/exec";
+
+      const GOOGLE_DRIVE_FOLDER_ID = "17gWKZoBMIt4EeHqzjOLJHpRAoRLqlBWF";
+
+      const DEFAULT_LUXURY_BG_URL =
+        "https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?auto=format&fit=crop&w=2000&q=85";
+
+      const COLLECTIONS = {
+        PRIMARY_USERS: "admins",
+        FALLBACK_USERS: "users",
+        LOGIN_LOGS: "login_logs",
+        APP_CONFIG: "app_config",
+      };
+
+      const STORAGE_KEYS = {
+        SESSION: "kirayahub_site2_session_v2",
+        DEVICE_ID: "kirayahub_device_id_v1",
+        ACTIVE_SESSION_REGISTRY: "kirayahub_active_session_registry_v1",
+        USER_THEME_MAP: "kirayahub_user_theme_map_v1",
+        LOCAL_USERS: "kirayahub_part_a_users_cache_v3",
+        LOCAL_LOGIN_LOGS: "kirayahub_part_a_login_logs_v3",
+        LOCAL_BG_CONFIG: "kirayahub_part_a_bg_config_v2",
+        LOCAL_WORKSPACE: "kirayahub_part_b_workspace_v3",
+      };
+
+      const UNIQUE_ID_TAKEN_MESSAGE =
+        "This Unique ID is already taken. Only one account is allowed per lifetime.";
+      const UNIQUE_ID_AVAILABLE_MESSAGE = "This Unique ID is available.";
+      const DUPLICATE_PROPERTY_ERROR =
+        "A property with this name already exists. Please choose a different name.";
+
+      const MONTH_NAMES = [
+        "January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November", "December",
+      ];
+
+      /* ======================================================================
+         2. APPLICATION STATE
+         ====================================================================== */
+      let fbDb = null;
+      let unsubAdmins = null;
+      let unsubActiveSession = null;
+      let toastTimer = null;
+      let uniqueIdTimer = null;
+      let uniqueIdRequestSeq = 0;
+
+      const state = {
+        session: null, // { userDocId, userId, name, username, role, sessionId, deviceId }
+        themePref: "dark", // "dark" | "light" | "system"
+        users: [],
+        loginLogs: [],
+        background: {
+          imageUrl: DEFAULT_LUXURY_BG_URL,
+          fileName: "luxury_modern_house_hd.jpg",
+          locked: true,
+          updatedAtMs: Date.now(),
+          updatedBy: "Admin",
+        },
+        workspace: {
+          properties: [],
+          flats: [],
+          bills: [],
+          renterHistory: [],
+          usedUniqueIds: [],
+          expenses: [],
+          messages: [],
+        },
+        notifications: [],
+        selectedPropertyId: null,
+        activeFlatId: null,
+        activeFlatTab: "calculation",
+        globalSearch: "",
+        editingBill: null,
+        calcInstallments: [],
+        calcPhotos: { electricity: "", png: "", water: "" },
+        profPayMode: "Advance",
+        profFamilyMembers: [],
+        profDocs: { renterPhotoUrl: "", aadhaarFrontUrl: "", aadhaarBackUrl: "" },
+        profBhk: { flatLocation: "", rooms: 0, kitchen: 0, bathroom: 0, hall: 0 },
+        renterHistoryExpandedId: null,
+        graphMode: "breakdown",
+        graphSelectedBillId: null,
+        uniqueIdStatus: "idle", // "idle" | "checking" | "taken" | "available" | "error"
+        submittingRenter: false,
+        settingsRoleFilter: "admin",
+        draftBgUrl: DEFAULT_LUXURY_BG_URL,
+        draftBgName: "luxury_modern_house_hd.jpg",
+        activeReceiptBill: null,
+      };
+
+      /* ======================================================================
+         3. PURE HELPERS & UTILITIES
+         ====================================================================== */
+      const $ = (id) => document.getElementById(id);
+
+      function esc(str) {
+        return String(str == null ? "" : str)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#39;");
+      }
+
+      function refreshIcons() {
+        if (window.lucide && typeof window.lucide.createIcons === "function") {
+          window.lucide.createIcons();
+        }
+      }
+
+      function formatINR(num) {
+        const n = Number(num) || 0;
+        return Math.round(n).toLocaleString("en-IN");
+      }
+
+      function todayISO() {
+        return new Date().toISOString().slice(0, 10);
+      }
+
+      function normalizeUniqueId(val) {
+        return String(val == null ? "" : val).replace(/\D/g, "").trim();
+      }
+
+      function formatAadhaar(val) {
+        const digits = String(val || "").replace(/\D/g, "").slice(0, 12);
+        return digits.replace(/(\d{4})(?=\d)/g, "$1-");
+      }
+
+      function normalizeSessionKey(username) {
+        return String(username || "")
+          .trim()
+          .toLowerCase()
+          .replace(/[^a-z0-9_-]/g, "_");
+      }
+
+      function getInitials(name, fallback) {
+        const src = String(name || fallback || "A").trim();
+        const parts = src.split(/\s+/).filter(Boolean).slice(0, 2);
+        return parts.map((p) => (p[0] || "").toUpperCase()).join("") || "A";
+      }
+
+      function resolveRole(raw) {
+        const r = String(raw || "admin").trim().toLowerCase();
+        if (r === "admin" || r === "superadmin" || r === "super_admin" || r === "owner") return "admin";
+        if (r === "renter" || r === "tenant") return "renter";
+        if (r === "viewer") return "viewer";
+        if (r === "manager") return "manager";
+        return "renter";
+      }
+
+      function getOrCreateDeviceId() {
+        try {
+          const existing = localStorage.getItem(STORAGE_KEYS.DEVICE_ID);
+          if (existing && existing.trim()) return existing.trim();
+          const created = "dev_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 10);
+          localStorage.setItem(STORAGE_KEYS.DEVICE_ID, created);
+          return created;
+        } catch {
+          return "dev_" + Date.now().toString(36);
+        }
+      }
+
+      function generateSessionId() {
+        return "sess_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 12);
+      }
+
+      function loadLocal(key, fallback) {
+        try {
+          const raw = localStorage.getItem(key);
+          return raw ? JSON.parse(raw) : fallback;
+        } catch {
+          return fallback;
+        }
+      }
+
+      function saveLocal(key, value) {
+        try {
+          localStorage.setItem(key, JSON.stringify(value));
+        } catch {
+          // Ignore storage quota errors
+        }
+      }
+
+      function showToast(msg, isError) {
+        const el = $("side-toast");
+        const txt = $("side-toast-text");
+        if (!el || !txt) return;
+        txt.textContent = msg;
+        el.classList.remove("hidden", "border-emerald-400/40", "text-emerald-100", "border-rose-400/50", "text-rose-100");
+        el.classList.add("flex");
+        if (isError) {
+          el.classList.add("border-rose-400/50", "text-rose-100");
+        } else {
+          el.classList.add("border-emerald-400/40", "text-emerald-100");
+        }
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          el.classList.add("hidden");
+          el.classList.remove("flex");
+        }, 3600);
+      }
+
+      function buildMonthOptions() {
+        const list = [];
+        const now = new Date();
+        for (let offset = -12; offset <= 12; offset++) {
+          const d = new Date(now.getFullYear(), now.getMonth() + offset, 1);
+          const key = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
+          const label = MONTH_NAMES[d.getMonth()] + " " + d.getFullYear();
+          list.push({ key, label });
+        }
+        return list;
+      }
+
+      const MONTH_OPTIONS = buildMonthOptions();
+
+      function currentMonthKey() {
+        const now = new Date();
+        return now.getFullYear() + "-" + String(now.getMonth() + 1).padStart(2, "0");
+      }
+
+      function hasDuplicatePropertyName(name, ignoreId) {
+        const target = String(name || "").trim().replace(/\s+/g, " ").toLowerCase();
+        return state.workspace.properties.some(
+          (p) => p.id !== ignoreId && String(p.name || "").trim().replace(/\s+/g, " ").toLowerCase() === target
+        );
+      }
+
+      function isUniqueIdTakenLocally(cleaned) {
+        if (!cleaned) return false;
+        const inUsed = (state.workspace.usedUniqueIds || []).some((id) => normalizeUniqueId(id) === cleaned);
+        if (inUsed) return true;
+        const inFlats = (state.workspace.flats || []).some(
+          (f) => normalizeUniqueId(f.uniqueId || f.renterId) === cleaned
+        );
+        if (inFlats) return true;
+        return (state.workspace.renterHistory || []).some(
+          (r) => normalizeUniqueId(r.uniqueId || r.renterId) === cleaned
+        );
+      }
+
+      function formatBhkSummary(bhk) {
+        const r = Number(bhk && bhk.rooms) || 0;
+        const h = Number(bhk && bhk.hall) || 0;
+        const k = Number(bhk && bhk.kitchen) || 0;
+        const b = Number(bhk && bhk.bathroom) || 0;
+        if (!r && !h && !k && !b) return "Not Configured";
+        return `${r} Room · ${h} Hall · ${k} Kitchen · ${b} Bath`;
+      }
+
+      function getFlatBills(flatId) {
+        return (state.workspace.bills || [])
+          .filter((b) => b.flatId === flatId)
+          .sort((a, b) => String(b.billingMonthKey || "").localeCompare(String(a.billingMonthKey || "")) || (b.createdAtMs || 0) - (a.createdAtMs || 0));
+      }
+
+      function computeFlatStatus(flat) {
+        const hasRenter = Boolean(String(flat.renterName || "").trim()) && flat.renterStatus !== "Left";
+        if (!hasRenter) return { status: "vacant", label: "Vacant", amountText: "Available" };
+        const bills = getFlatBills(flat.id);
+        if (bills.length === 0) {
+          return { status: "occupied_no_bill", label: "No Bill Yet", amountText: "Rent ₹" + formatINR(flat.rentAmount) };
+        }
+        const latest = bills[0];
+        const bal = Number(latest.closingBalance || 0);
+        if (bal > 0) return { status: "due", label: "Due", amountText: "Due ₹" + formatINR(bal) };
+        if (bal < 0) return { status: "overpaid", label: "Overpaid", amountText: "Adv ₹" + formatINR(Math.abs(bal)) };
+        return { status: "paid", label: "Paid", amountText: "Settled ₹" + formatINR(latest.totalAmountPaid) };
+      }
+
+      function calculateAutoLateFee(billingDateStr, graceDay, perDayFee, baseRent) {
+        const dt = new Date(billingDateStr || todayISO());
+        if (isNaN(dt.getTime())) return { daysLate: 0, fee: 0 };
+        const day = dt.getDate();
+        if (day <= graceDay) return { daysLate: 0, fee: 0 };
+        const daysLate = day - graceDay;
+        const cap = Math.max(perDayFee * 10, Math.round((Number(baseRent) || 0) * 0.25));
+        return { daysLate, fee: Math.min(daysLate * perDayFee, cap) };
+      }
+
+      function readFileAsDataUrl(file) {
+        return new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ""));
+          reader.onerror = () => reject(new Error("Failed to read file."));
+          reader.readAsDataURL(file);
+        });
+      }
+
+      /* ======================================================================
+         4. FIREBASE INITIALIZATION & PART A SERVICES (AUTH, USERS, BG, SESSION)
+         ====================================================================== */
+      function initFirebase() {
+        try {
+          if (window.firebase && FIREBASE_CONFIG.apiKey) {
+            if (!window.firebase.apps.length) {
+              window.firebase.initializeApp(FIREBASE_CONFIG);
+            }
+            fbDb = window.firebase.firestore();
+          }
+        } catch (err) {
+          console.warn("Firebase init fallback:", err);
+          fbDb = null;
+        }
+      }
+
+      function mapUserDoc(id, data) {
+        const d = data || {};
+        const role = resolveRole(d.role);
+        let createdAtMs = Date.now();
+        if (d.createdAt && typeof d.createdAt.toMillis === "function") {
+          createdAtMs = d.createdAt.toMillis();
+        } else if (typeof d.createdAt === "number") {
+          createdAtMs = d.createdAt;
+        }
+        return {
+          id,
+          userId: String(d.userId || (role === "admin" ? "ADM-" : "USR-") + id.slice(0, 6).toUpperCase()),
+          name: String(d.name || ""),
+          username: String(d.username || "").trim().toLowerCase(),
+          password: String(d.password || ""),
+          role,
+          isBlocked: Boolean(d.isBlocked),
+          email: String(d.email || ""),
+          mobile: String(d.mobile || d.phone || ""),
+          aadhaar: String(d.aadhaar || ""),
+          renterId: String(d.renterId || ""),
+          assignedProperty: String(d.assignedProperty || ""),
+          assignedFlat: String(d.assignedFlat || ""),
+          activeSessionToken: d.activeSessionId || d.activeSessionToken || "",
+          themePreference: d.themePreference || "",
+          createdAtMs,
+        };
+      }
+
+      async function fetchFirebaseUsers() {
+        const cached = loadLocal(STORAGE_KEYS.LOCAL_USERS, []);
+        if (!fbDb) return cached;
+        try {
+          const map = new Map();
+          for (const colName of [COLLECTIONS.PRIMARY_USERS, COLLECTIONS.FALLBACK_USERS]) {
+            try {
+              const snap = await fbDb.collection(colName).get();
+              snap.forEach((docSnap) => {
+                const u = mapUserDoc(docSnap.id, docSnap.data());
+                if (u.username) map.set(colName + ":" + docSnap.id, u);
+              });
+            } catch {
+              // Ignore missing fallback collection
+            }
+          }
+          const list = Array.from(map.values()).sort((a, b) => b.createdAtMs - a.createdAtMs);
+          if (list.length > 0) {
+            saveLocal(STORAGE_KEYS.LOCAL_USERS, list);
+            return list;
+          }
+          return cached;
+        } catch {
+          return cached;
+        }
+      }
+
+      async function lookupFirebaseUserByUsername(rawUsername) {
+        const normalized = String(rawUsername || "").trim().toLowerCase();
+        if (!normalized) return null;
+        if (fbDb) {
+          for (const colName of [COLLECTIONS.PRIMARY_USERS, COLLECTIONS.FALLBACK_USERS]) {
+            try {
+              const snap = await fbDb.collection(colName).where("username", "==", normalized).get();
+              if (!snap.empty) {
+                const first = snap.docs[0];
+                return mapUserDoc(first.id, first.data());
+              }
+            } catch {
+              // continue
+            }
+          }
+        }
+        return state.users.find((u) => u.username === normalized) || null;
+      }
+
+      function subscribeFirebaseAdmins() {
+        if (!fbDb) return;
+        if (unsubAdmins) {
+          try { unsubAdmins(); } catch {}
+        }
+        try {
+          unsubAdmins = fbDb.collection(COLLECTIONS.PRIMARY_USERS).onSnapshot(
+            (snap) => {
+              const list = [];
+              snap.forEach((docSnap) => {
+                const u = mapUserDoc(docSnap.id, docSnap.data());
+                if (u.username) list.push(u);
+              });
+              list.sort((a, b) => b.createdAtMs - a.createdAtMs);
+              if (list.length > 0) {
+                state.users = list;
+                saveLocal(STORAGE_KEYS.LOCAL_USERS, list);
+                renderSettingsRegisterUsers();
+                renderAdminProfileModal();
+              }
+            },
+            () => {}
+          );
+        } catch {}
+      }
+
+      async function createFirebaseUser(userObj) {
+        const payload = {
+          userId: userObj.userId,
+          name: userObj.name.trim(),
+          username: userObj.username.trim().toLowerCase(),
+          password: userObj.password,
+          role: userObj.role,
+          isBlocked: false,
+          email: (userObj.email || "").trim(),
+          mobile: (userObj.mobile || "").trim(),
+          phone: (userObj.mobile || "").trim(),
+          aadhaar: (userObj.aadhaar || "").trim(),
+          renterId: (userObj.renterId || "").trim(),
+          assignedProperty: (userObj.assignedProperty || "").trim(),
+          assignedFlat: (userObj.assignedFlat || "").trim(),
+        };
+        if (fbDb) {
+          try {
+            const ref = await fbDb.collection(COLLECTIONS.PRIMARY_USERS).add({
+              ...payload,
+              createdAt: window.firebase.firestore.FieldValue.serverTimestamp(),
+            });
+            return { ...payload, id: ref.id, createdAtMs: Date.now() };
+          } catch {}
+        }
+        return { ...payload, id: "usr_" + Date.now(), createdAtMs: Date.now() };
+      }
+
+      async function updateFirebaseUser(id, updates) {
+        state.users = state.users.map((u) => (u.id === id ? { ...u, ...updates } : u));
+        saveLocal(STORAGE_KEYS.LOCAL_USERS, state.users);
+        if (!fbDb || !id) return;
+        try {
+          await fbDb.collection(COLLECTIONS.PRIMARY_USERS).doc(id).update({
+            ...updates,
+            updatedAt: window.firebase.firestore.FieldValue.serverTimestamp(),
+          });
+        } catch {}
+      }
+
+      async function deleteFirebaseUser(id) {
+        state.users = state.users.filter((u) => u.id !== id);
+        saveLocal(STORAGE_KEYS.LOCAL_USERS, state.users);
+        if (!fbDb || !id) return;
+        try {
+          await fbDb.collection(COLLECTIONS.PRIMARY_USERS).doc(id).delete();
+        } catch {}
+      }
+
+      async function appendFirebaseLoginLog(entry) {
+        const full = { ...entry, id: "log_" + Date.now() };
+        state.loginLogs = [full, ...state.loginLogs].slice(0, 150);
+        saveLocal(STORAGE_KEYS.LOCAL_LOGIN_LOGS, state.loginLogs);
+        if (!fbDb) return;
+        try {
+          await fbDb.collection(COLLECTIONS.LOGIN_LOGS).add({
+            ...entry,
+            createdAt: window.firebase.firestore.FieldValue.serverTimestamp(),
+          });
+        } catch {}
+      }
+
+      async function fetchFirebaseLoginLogs() {
+        const cached = loadLocal(STORAGE_KEYS.LOCAL_LOGIN_LOGS, []);
+        if (!fbDb) return cached;
+        try {
+          const snap = await fbDb.collection(COLLECTIONS.LOGIN_LOGS).get();
+          const list = [];
+          snap.forEach((docSnap) => {
+            const d = docSnap.data() || {};
+            list.push({
+              id: docSnap.id,
+              userId: String(d.userId || ""),
+              name: String(d.name || ""),
+              username: String(d.username || ""),
+              role: resolveRole(d.role),
+              timestampMs: typeof d.timestampMs === "number" ? d.timestampMs : Date.now(),
+              deviceInfo: String(d.deviceInfo || "Web Browser"),
+              status: d.status === "blocked" ? "blocked" : "success",
+            });
+          });
+          if (list.length > 0) {
+            list.sort((a, b) => b.timestampMs - a.timestampMs);
+            saveLocal(STORAGE_KEYS.LOCAL_LOGIN_LOGS, list);
+            return list;
+          }
+          return cached;
+        } catch {
+          return cached;
+        }
+      }
+
+      async function fetchFirebaseBackground() {
+        const fallback = loadLocal(STORAGE_KEYS.LOCAL_BG_CONFIG, state.background);
+        if (!fbDb) return fallback;
+        try {
+          const snap = await fbDb.collection(COLLECTIONS.APP_CONFIG).doc("background").get();
+          if (snap.exists) {
+            const d = snap.data() || {};
+            return {
+              imageUrl: typeof d.imageUrl === "string" && d.imageUrl ? d.imageUrl : DEFAULT_LUXURY_BG_URL,
+              fileName: typeof d.fileName === "string" && d.fileName ? d.fileName : "luxury_modern_house_hd.jpg",
+              locked: Boolean(d.locked !== false),
+              updatedAtMs: typeof d.updatedAtMs === "number" ? d.updatedAtMs : Date.now(),
+              updatedBy: String(d.updatedBy || "Admin"),
+            };
+          }
+        } catch {}
+        return fallback;
+      }
+
+      async function saveFirebaseBackground(cfg) {
+        state.background = cfg;
+        saveLocal(STORAGE_KEYS.LOCAL_BG_CONFIG, cfg);
+        applyBackground(cfg.imageUrl);
+        if (!fbDb) return;
+        try {
+          await fbDb.collection(COLLECTIONS.APP_CONFIG).doc("background").set({
+            ...cfg,
+            updatedAt: window.firebase.firestore.FieldValue.serverTimestamp(),
+          });
+        } catch {}
+      }
+
+      async function registerActiveSession(userDocId, username, sessionId, deviceId) {
+        const key = normalizeSessionKey(username);
+        const deviceInfo = navigator.userAgent.slice(0, 120);
+        const reg = loadLocal(STORAGE_KEYS.ACTIVE_SESSION_REGISTRY, {});
+        reg[key] = { username, sessionToken: sessionId, deviceId, updatedAtMs: Date.now() };
+        saveLocal(STORAGE_KEYS.ACTIVE_SESSION_REGISTRY, reg);
+        if (!fbDb) return;
+        const ts = window.firebase.firestore.FieldValue.serverTimestamp();
+        const writes = [
+          fbDb.collection(COLLECTIONS.APP_CONFIG).doc("active_session_" + key).set(
+            {
+              username,
+              activeSessionId: sessionId,
+              activeSessionToken: sessionId,
+              deviceId,
+              deviceInfo,
+              updatedAtMs: Date.now(),
+              updatedAt: ts,
+            },
+            { merge: true }
+          ),
+        ];
+        if (userDocId) {
+          writes.push(
+            fbDb.collection(COLLECTIONS.PRIMARY_USERS).doc(userDocId).update({
+              activeSessionId: sessionId,
+              activeSessionToken: sessionId,
+              deviceId,
+              lastLoginDevice: deviceInfo,
+              updatedAt: ts,
+            })
+          );
+        }
+        await Promise.allSettled(writes);
+      }
+
+      async function clearActiveSession(userDocId, username, expectedSessionId) {
+        const key = normalizeSessionKey(username);
+        const reg = loadLocal(STORAGE_KEYS.ACTIVE_SESSION_REGISTRY, {});
+        if (reg[key] && (!expectedSessionId || reg[key].sessionToken === expectedSessionId)) {
+          delete reg[key];
+          saveLocal(STORAGE_KEYS.ACTIVE_SESSION_REGISTRY, reg);
+        }
+        if (!fbDb) return;
+        const ts = window.firebase.firestore.FieldValue.serverTimestamp();
+        const clearDoc = async (ref, isSet) => {
+          try {
+            const snap = await ref.get();
+            if (snap.exists && expectedSessionId) {
+              const d = snap.data() || {};
+              const remote = d.activeSessionId || d.activeSessionToken || "";
+              if (remote && remote !== expectedSessionId) return;
+            }
+            const payload = { activeSessionId: null, activeSessionToken: null, deviceId: null, updatedAt: ts };
+            if (isSet) await ref.set({ ...payload, username }, { merge: true });
+            else await ref.update(payload);
+          } catch {}
+        };
+        const tasks = [clearDoc(fbDb.collection(COLLECTIONS.APP_CONFIG).doc("active_session_" + key), true)];
+        if (userDocId) tasks.push(clearDoc(fbDb.collection(COLLECTIONS.PRIMARY_USERS).doc(userDocId), false));
+        await Promise.allSettled(tasks);
+      }
+
+      function subscribeActiveSession(userDocId, username, localSessionId) {
+        if (unsubActiveSession) {
+          try { unsubActiveSession(); } catch {}
+          unsubActiveSession = null;
+        }
+        if (!fbDb) return;
+        const key = normalizeSessionKey(username);
+        const unsubs = [];
+        const checkRemote = (snap) => {
+          if (!snap.exists) return;
+          const d = snap.data() || {};
+          const remote = String(d.activeSessionId || d.activeSessionToken || "").trim();
+          if (!remote) return; // null/empty means logged out — do not trigger conflict
+          if (state.session && state.session.sessionId === localSessionId && remote !== localSessionId) {
+            const modal = $("modal-session-conflict");
+            if (modal) {
+              modal.classList.remove("hidden");
+              modal.classList.add("flex");
+            }
+          }
+        };
+        try {
+          unsubs.push(fbDb.collection(COLLECTIONS.APP_CONFIG).doc("active_session_" + key).onSnapshot(checkRemote, () => {}));
+        } catch {}
+        if (userDocId) {
+          try {
+            unsubs.push(fbDb.collection(COLLECTIONS.PRIMARY_USERS).doc(userDocId).onSnapshot(checkRemote, () => {}));
+          } catch {}
+        }
+        unsubActiveSession = () => unsubs.forEach((fn) => { try { fn(); } catch {} });
+      }
+
+      async function saveUserTheme(theme) {
+        state.themePref = theme;
+        applyTheme(theme);
+        if (!state.session) return;
+        const key = normalizeSessionKey(state.session.username);
+        const map = loadLocal(STORAGE_KEYS.USER_THEME_MAP, {});
+        map[key] = theme;
+        saveLocal(STORAGE_KEYS.USER_THEME_MAP, map);
+        if (!fbDb) return;
+        const ts = window.firebase.firestore.FieldValue.serverTimestamp();
+        const tasks = [
+          fbDb.collection(COLLECTIONS.APP_CONFIG).doc("user_prefs_" + key).set(
+            { username: state.session.username, themePreference: theme, updatedAtMs: Date.now(), updatedAt: ts },
+            { merge: true }
+          ),
+        ];
+        if (state.session.userDocId) {
+          tasks.push(
+            fbDb.collection(COLLECTIONS.PRIMARY_USERS).doc(state.session.userDocId).update({
+              themePreference: theme,
+              updatedAt: ts,
+            })
+          );
+        }
+        await Promise.allSettled(tasks);
+      }
+
+      async function fetchUserTheme(userDocId, username) {
+        const key = normalizeSessionKey(username);
+        if (fbDb) {
+          try {
+            const snap = await fbDb.collection(COLLECTIONS.APP_CONFIG).doc("user_prefs_" + key).get();
+            if (snap.exists && snap.data().themePreference) {
+              return snap.data().themePreference;
+            }
+          } catch {}
+          if (userDocId) {
+            try {
+              const uSnap = await fbDb.collection(COLLECTIONS.PRIMARY_USERS).doc(userDocId).get();
+              if (uSnap.exists && uSnap.data().themePreference) {
+                return uSnap.data().themePreference;
+              }
+            } catch {}
+          }
+        }
+        const map = loadLocal(STORAGE_KEYS.USER_THEME_MAP, {});
+        return map[key] || "dark";
+      }
+
+      function resolveEffectiveTheme(pref) {
+        if (pref === "light") return "light";
+        if (pref === "system") {
+          return window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+        }
+        return "dark";
+      }
+
+      function applyTheme(pref) {
+        const eff = resolveEffectiveTheme(pref);
+        const shell = $("app-shell");
+        const overlay = $("app-bg-overlay");
+        if (shell) shell.setAttribute("data-theme", eff);
+        if (overlay) {
+          overlay.className =
+            eff === "light"
+              ? "fixed inset-0 z-0 bg-gradient-to-b from-white/55 via-slate-100/45 to-slate-200/65 transition-colors duration-300"
+              : "fixed inset-0 z-0 bg-gradient-to-b from-slate-950/55 via-slate-950/35 to-slate-950/75 transition-colors duration-300";
+        }
+        document.querySelectorAll("[data-theme-opt]").forEach((btn) => {
+          const isSel = btn.getAttribute("data-theme-opt") === pref;
+          btn.classList.toggle("kh-profile-theme-selected", isSel);
+          btn.classList.toggle("border-[#007BFF]", isSel);
+          btn.classList.toggle("bg-[#007BFF]/18", isSel);
+          btn.classList.toggle("text-white", isSel);
+          btn.classList.toggle("border-white/12", !isSel);
+          btn.classList.toggle("bg-white/[0.04]", !isSel);
+          btn.classList.toggle("text-slate-300", !isSel);
+        });
+      }
+
+      function applyBackground(url) {
+        const bg = $("app-bg-layer");
+        if (bg) bg.style.backgroundImage = `url('${url || DEFAULT_LUXURY_BG_URL}')`;
+      }
+
+      /* ======================================================================
+         5. PART B — GOOGLE APPS SCRIPT & GOOGLE DRIVE SERVICE LAYER
+         ====================================================================== */
+      async function callAppsScript(action, payload) {
+        try {
+          const res = await fetch(GOOGLE_APPS_SCRIPT_URL, {
+            method: "POST",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            redirect: "follow",
+            body: JSON.stringify({ action, ...(payload || {}) }),
+          });
+          const text = await res.text();
+          let json;
+          try {
+            json = JSON.parse(text);
+          } catch {
+            return { ok: false, error: "Unexpected response from Google Apps Script (HTTP " + res.status + ")." };
+          }
+          if (json && json.ok === false) {
+            return { ok: false, error: json.error || "Apps Script returned an error.", data: json };
+          }
+          return { ok: true, data: json.data !== undefined ? json.data : json };
+        } catch (err) {
+          return { ok: false, error: err && err.message ? err.message : "Network error reaching Google Apps Script." };
+        }
+      }
+
+      function buildSyncSnapshot() {
+        return {
+          properties: state.workspace.properties,
+          flats: state.workspace.flats,
+          bills: state.workspace.bills,
+          renterHistory: state.workspace.renterHistory,
+          usedUniqueIds: state.workspace.usedUniqueIds,
+          expenses: state.workspace.expenses,
+          messages: state.workspace.messages,
+        };
+      }
+
+      function persistWorkspaceLocal() {
+        saveLocal(STORAGE_KEYS.LOCAL_WORKSPACE, state.workspace);
+      }
+
+      async function loadWorkspaceFromAppsScript() {
+        const cached = loadLocal(STORAGE_KEYS.LOCAL_WORKSPACE, state.workspace);
+        state.workspace = {
+          properties: cached.properties || [],
+          flats: cached.flats || [],
+          bills: cached.bills || [],
+          renterHistory: cached.renterHistory || [],
+          usedUniqueIds: cached.usedUniqueIds || [],
+          expenses: cached.expenses || [],
+          messages: cached.messages || [],
+        };
+        const res = await callAppsScript("get_workspace");
+        if (res.ok && res.data && Array.isArray(res.data.properties)) {
+          state.workspace = {
+            properties: res.data.properties || [],
+            flats: res.data.flats || [],
+            bills: res.data.bills || [],
+            renterHistory: res.data.renterHistory || [],
+            usedUniqueIds: res.data.usedUniqueIds || [],
+            expenses: res.data.expenses || [],
+            messages: res.data.messages || [],
+          };
+          persistWorkspaceLocal();
+        }
+        if (!state.selectedPropertyId && state.workspace.properties.length > 0) {
+          state.selectedPropertyId = state.workspace.properties[0].id;
+        }
+        rebuildNotifications();
+      }
+
+      async function uploadImageToDrive(file, category, flatId, label) {
+        const dataUrl = await readFileAsDataUrl(file);
+        const base64 = dataUrl.includes(",") ? dataUrl.split(",")[1] : dataUrl;
+        const res = await callAppsScript("upload_drive_file", {
+          folderId: GOOGLE_DRIVE_FOLDER_ID,
+          category,
+          flatId,
+          label,
+          fileName: file.name,
+          mimeType: file.type || "image/jpeg",
+          fileBase64: base64,
+        });
+        if (res.ok && res.data && (res.data.directUrl || res.data.fileUrl)) {
+          return { url: res.data.directUrl || res.data.fileUrl, synced: true };
+        }
+        return { url: dataUrl, synced: false };
+      }
+
+      /* ======================================================================
+         6. MODAL OPEN / CLOSE & GLOBAL NAVIGATION
+         ====================================================================== */
+      function openModal(id) {
+        const el = $(id);
+        if (!el) return;
+        el.classList.remove("hidden");
+        el.classList.add("flex");
+        refreshIcons();
+      }
+
+      function closeModal(id) {
+        const el = $(id);
+        if (!el) return;
+        el.classList.add("hidden");
+        el.classList.remove("flex");
+      }
+
+      function closePlusMenu() {
+        const pop = $("plus-menu-popover");
+        const btn = $("header-btn-plus");
+        if (pop) pop.classList.add("hidden");
+        if (btn) btn.setAttribute("aria-expanded", "false");
+      }
+
+      function showDashboardView() {
+        state.activeFlatId = null;
+        state.editingBill = null;
+        $("inside-flat-view").classList.add("hidden");
+        $("dashboard-view").classList.remove("hidden");
+        renderDashboard();
+      }
+
+      function openFlatView(flatId, initialTab) {
+        const flat = state.workspace.flats.find((f) => f.id === flatId);
+        if (!flat) return;
+        state.activeFlatId = flat.id;
+        state.activeFlatTab = initialTab || "calculation";
+        $("dashboard-view").classList.add("hidden");
+        $("inside-flat-view").classList.remove("hidden");
+        renderInsideFlatHeader();
+        switchFlatTab(state.activeFlatTab);
+      }
+
+      function switchFlatTab(tabKey) {
+        state.activeFlatTab = tabKey;
+        document.querySelectorAll(".flat-tab-btn").forEach((btn) => {
+          const active = btn.getAttribute("data-flat-tab") === tabKey;
+          btn.className = active
+            ? "flat-tab-btn shrink-0 inline-flex items-center gap-2 rounded-xl bg-[#007BFF] px-4 py-2.5 text-xs font-bold text-white shadow-md shadow-blue-600/30 cursor-pointer transition"
+            : "flat-tab-btn shrink-0 inline-flex items-center gap-2 rounded-xl bg-white/5 hover:bg-white/15 px-4 py-2.5 text-xs font-bold text-slate-300 hover:text-white cursor-pointer transition";
+        });
+        document.querySelectorAll(".flat-tab-panel").forEach((panel) => {
+          panel.classList.toggle("hidden", panel.id !== "panel-" + tabKey);
+        });
+        if (tabKey === "calculation") hydrateCalculationTab();
+        if (tabKey === "history") renderHistoryTab();
+        if (tabKey === "profile") hydrateProfileTab();
+        if (tabKey === "renterHistory") renderRenterHistoryTab();
+        if (tabKey === "graph") renderGraphTab();
+        refreshIcons();
+      }
+
+      /* ======================================================================
+         7. HEADER P&L, BADGES, NOTIFICATIONS & DASHBOARD RENDERING
+         ====================================================================== */
+      function rebuildNotifications() {
+        const notes = [];
+        state.workspace.flats.forEach((f) => {
+          const prop = state.workspace.properties.find((p) => p.id === f.propertyId);
+          const st = computeFlatStatus(f);
+          if (st.status === "due") {
+            notes.push({
+              id: "nt_due_" + f.id,
+              title: `Pending Rent Due — ${f.flatName}`,
+              detail: `${prop ? prop.name + " · " : ""}${f.renterName} has ${st.amountText}.`,
+              timeLabel: "Active",
+              read: false,
+            });
+          } else if (st.status === "occupied_no_bill") {
+            notes.push({
+              id: "nt_nobill_" + f.id,
+              title: `Bill Not Generated — ${f.flatName}`,
+              detail: `${prop ? prop.name + " · " : ""}${f.renterName} has no monthly bill recorded yet.`,
+              timeLabel: "Reminder",
+              read: false,
+            });
+          }
+        });
+        state.notifications = notes;
+        renderHeaderStats();
+      }
+
+      function renderHeaderStats() {
+        const totalIncome = (state.workspace.bills || []).reduce((s, b) => s + (Number(b.totalAmountPaid) || 0), 0);
+        const totalExpense = (state.workspace.expenses || []).reduce((s, e) => s + (Number(e.amount) || 0), 0);
+        const pEl = $("header-profit");
+        const lEl = $("header-loss");
+        if (pEl) pEl.textContent = "₹" + formatINR(totalIncome);
+        if (lEl) lEl.textContent = "₹" + formatINR(totalExpense);
+
+        const unreadMsg = (state.workspace.messages || []).filter((m) => m.sender !== "admin" && !m.read).length;
+        const msgBadge = $("header-messages-badge");
+        if (msgBadge) {
+          msgBadge.textContent = String(unreadMsg);
+          msgBadge.classList.toggle("hidden", unreadMsg === 0);
+        }
+
+        const unreadNotif = state.notifications.filter((n) => !n.read).length;
+        const notifBadge = $("header-notifications-badge");
+        if (notifBadge) {
+          notifBadge.textContent = String(unreadNotif);
+          notifBadge.classList.toggle("hidden", unreadNotif === 0);
+        }
+
+        if (state.session) {
+          const init = getInitials(state.session.name, state.session.username);
+          const hInit = $("header-profile-initials");
+          if (hInit) hInit.textContent = init;
+        }
+      }
+
+      function renderDashboard() {
+        renderHeaderStats();
+        const props = state.workspace.properties || [];
+        const emptyBox = $("empty-workspace-state");
+        const contentBox = $("portfolio-content");
+
+        if (props.length === 0) {
+          emptyBox.classList.remove("hidden");
+          contentBox.classList.add("hidden");
+          refreshIcons();
+          return;
+        }
+
+        emptyBox.classList.add("hidden");
+        contentBox.classList.remove("hidden");
+
+        if (!props.some((p) => p.id === state.selectedPropertyId)) {
+          state.selectedPropertyId = props[0].id;
+        }
+
+        const q = state.globalSearch.trim().toLowerCase();
+        $("property-count-badge").textContent = String(props.length);
+
+        const scrollBar = $("property-scroll-bar");
+        scrollBar.innerHTML = props
+          .map((p) => {
+            const propFlats = state.workspace.flats.filter((f) => f.propertyId === p.id);
+            const occupied = propFlats.filter((f) => String(f.renterName || "").trim() && f.renterStatus !== "Left").length;
+            const active = p.id === state.selectedPropertyId;
+            return `
+              <button
+                type="button"
+                data-select-prop="${esc(p.id)}"
+                data-testid="property-card-${esc(p.id)}"
+                class="shrink-0 w-64 text-left rounded-2xl border p-4 backdrop-blur-xl transition cursor-pointer ${
+                  active
+                    ? "border-[#007BFF] bg-blue-950/75 ring-1 ring-[#007BFF] shadow-lg shadow-blue-600/25"
+                    : "border-white/20 bg-slate-950/65 hover:bg-slate-900/80"
+                }"
+              >
+                <div class="flex items-start justify-between gap-2">
+                  <div class="font-extrabold text-sm text-white truncate">${esc(p.name)}</div>
+                  <span class="shrink-0 rounded-md bg-white/10 px-2 py-0.5 text-[10px] font-mono font-bold text-sky-300">
+                    ${occupied}/${propFlats.length}
+                  </span>
+                </div>
+                <div class="mt-1 text-[11px] text-slate-300 truncate">${esc(p.address || "Address not set")}</div>
+                <div class="mt-2.5 flex items-center justify-between text-[11px] font-mono text-amber-300">
+                  <span class="truncate">${esc(p.upiId || "No UPI ID")}</span>
+                  <span class="text-slate-400 shrink-0">${propFlats.length} Flats</span>
+                </div>
+              </button>
+            `;
+          })
+          .join("");
+
+        const activeProp = props.find((p) => p.id === state.selectedPropertyId) || props[0];
+        $("active-property-address").textContent = activeProp ? activeProp.address || "" : "";
+        $("active-property-heading").textContent = q
+          ? `Search Results for "${state.globalSearch}"`
+          : activeProp
+            ? `${activeProp.name} — Flats`
+            : "Flats Overview";
+
+        let visibleFlats = q
+          ? state.workspace.flats.filter((f) => {
+              const p = props.find((pr) => pr.id === f.propertyId);
+              return (
+                String(f.flatName || "").toLowerCase().includes(q) ||
+                String(f.renterName || "").toLowerCase().includes(q) ||
+                String(f.uniqueId || f.renterId || "").toLowerCase().includes(q) ||
+                String(f.mobileNumber || "").toLowerCase().includes(q) ||
+                String(p && p.name ? p.name : "").toLowerCase().includes(q)
+              );
+            })
+          : state.workspace.flats.filter((f) => f.propertyId === activeProp.id);
+
+        $("active-flat-count").textContent = `${visibleFlats.length} ${visibleFlats.length === 1 ? "Flat" : "Flats"}`;
+
+        const grid = $("flat-grid");
+        if (visibleFlats.length === 0) {
+          grid.innerHTML = `
+            <div class="col-span-full rounded-2xl border border-white/15 bg-slate-950/65 backdrop-blur-xl p-10 text-center space-y-3">
+              <p class="text-sm text-slate-300">${q ? "No flats matched your search." : "No flats added to this property yet."}</p>
+              ${
+                !q
+                  ? `<button type="button" id="grid-quick-add-flat" class="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 px-4 py-2 text-xs font-bold text-white cursor-pointer">
+                      <i data-lucide="plus" class="h-4 w-4"></i><span>Add Flat to ${esc(activeProp.name)}</span>
+                    </button>`
+                  : ""
+              }
+            </div>
+          `;
+          const qa = $("grid-quick-add-flat");
+          if (qa) qa.addEventListener("click", () => openAddFlatModal());
+          refreshIcons();
+          return;
+        }
+
+        grid.innerHTML = visibleFlats
+          .map((flat) => {
+            const st = computeFlatStatus(flat);
+            const prop = props.find((pr) => pr.id === flat.propertyId);
+            const uid = flat.uniqueId || flat.renterId || "";
+            return `
+              <button
+                type="button"
+                data-open-flat="${esc(flat.id)}"
+                data-flat-status="${st.status}"
+                data-testid="flat-card-${esc(flat.id)}"
+                class="kh-flat-card group text-left rounded-2xl border-2 p-4 shadow-md hover:-translate-y-0.5 hover:shadow-xl transition cursor-pointer flex flex-col justify-between min-h-[152px]"
+              >
+                <div class="flex items-start justify-between gap-2">
+                  <div class="min-w-0">
+                    ${q && prop ? `<div class="text-[10px] font-bold uppercase tracking-wider opacity-70 truncate">${esc(prop.name)}</div>` : ""}
+                    <div class="text-lg font-extrabold tracking-tight truncate">${esc(flat.flatName)}</div>
+                  </div>
+                  <span class="shrink-0 rounded-lg bg-black/10 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider">
+                    ${esc(st.label)}
+                  </span>
+                </div>
+
+                <div class="my-2 space-y-0.5">
+                  <div class="text-sm font-bold truncate">
+                    ${flat.renterName && flat.renterStatus !== "Left" ? esc(flat.renterName) : "Vacant Unit"}
+                  </div>
+                  ${uid ? `<div class="text-[11px] font-mono opacity-80">Unique ID: ${esc(uid)}</div>` : ""}
+                  ${flat.mobileNumber ? `<div class="text-[11px] font-mono opacity-75">${esc(flat.mobileNumber)}</div>` : ""}
+                </div>
+
+                <div class="pt-2 border-t border-black/10 flex items-center justify-between text-xs font-mono font-extrabold">
+                  <span>${esc(st.amountText)}</span>
+                  <span class="font-sans text-[11px] font-bold opacity-75 group-hover:opacity-100">Open →</span>
+                </div>
+              </button>
+            `;
+          })
+          .join("");
+
+        refreshIcons();
+      }
+
+      /* ======================================================================
+         8. INSIDE FLAT VIEW — HEADER & TAB 1 (CALCULATION + SUB-METER UPLOADS)
+         ====================================================================== */
+      function getActiveFlat() {
+        return state.workspace.flats.find((f) => f.id === state.activeFlatId) || null;
+      }
+
+      function getActiveFlatProperty(flat) {
+        if (!flat) return null;
+        return state.workspace.properties.find((p) => p.id === flat.propertyId) || null;
+      }
+
+      function renderInsideFlatHeader() {
+        const flat = getActiveFlat();
+        if (!flat) return;
+        const prop = getActiveFlatProperty(flat);
+        const st = computeFlatStatus(flat);
+        $("inside-flat-title").textContent = `${prop ? prop.name + " — " : ""}${flat.flatName}`;
+        const uid = flat.uniqueId || flat.renterId || "No Unique ID";
+        $("inside-flat-subtitle").textContent = `${flat.renterName || "Vacant"} · Unique ID: ${uid} · Base Rent ₹${formatINR(flat.rentAmount)}`;
+        $("inside-flat-status-badge").textContent = `${st.label} · ${st.amountText}`;
+      }
+
+      function hydrateCalculationTab() {
+        const flat = getActiveFlat();
+        if (!flat) return;
+        const flatBills = getFlatBills(flat.id);
+        const latestBill = flatBills[0] || null;
+        const eb = state.editingBill;
+
+        // Populate month dropdown
+        const monthSel = $("calc-billing-month");
+        monthSel.innerHTML = MONTH_OPTIONS.map(
+          (m) => `<option value="${esc(m.key)}" class="bg-slate-900 text-white">${esc(m.label)}</option>`
+        ).join("");
+
+        // Editing banner
+        const banner = $("calc-editing-banner");
+        if (eb) {
+          banner.classList.remove("hidden");
+          banner.classList.add("flex");
+          $("calc-editing-label").textContent = `Editing saved bill for ${eb.billingMonth} (${eb.flatName}).`;
+          $("calc-save-bill-label").textContent = "Update & Regenerate Bill";
+        } else {
+          banner.classList.add("hidden");
+          banner.classList.remove("flex");
+          $("calc-save-bill-label").textContent = "Save & Generate Bill";
+        }
+
+        monthSel.value = eb ? eb.billingMonthKey : currentMonthKey();
+        $("calc-billing-date").value = eb ? eb.billingDate : todayISO();
+        $("calc-base-rent").value = eb ? eb.baseRent : flat.rentAmount || 0;
+        $("calc-base-rent").readOnly = true;
+        $("calc-rent-lock-label").textContent = "Edit";
+
+        // Meters
+        $("calc-elec-prev").value = eb ? eb.electricity.prevReading : flat.lastElectricityReading || 0;
+        $("calc-elec-curr").value = eb ? eb.electricity.currentReading : flat.lastElectricityReading || 0;
+        $("calc-elec-rate").value = eb ? eb.electricity.ratePerUnit : flat.electricityFixedRate || 0;
+        $("calc-elec-add").value = eb ? eb.electricity.additionalCharge || 0 : 0;
+
+        $("calc-png-prev").value = eb ? eb.pngGas.prevReading : flat.lastPngReading || 0;
+        $("calc-png-curr").value = eb ? eb.pngGas.currentReading : flat.lastPngReading || 0;
+        $("calc-png-rate").value = eb ? eb.pngGas.ratePerUnit : flat.pngFixedRate || 0;
+        $("calc-png-add").value = eb ? eb.pngGas.additionalCharge || 0 : 0;
+
+        $("calc-water-prev").value = eb ? eb.water.prevReading : flat.lastWaterReading || 0;
+        $("calc-water-curr").value = eb ? eb.water.currentReading : flat.lastWaterReading || 0;
+        $("calc-water-rate").value = eb ? eb.water.ratePerUnit : flat.waterFixedRate || 0;
+        $("calc-water-add").value = eb ? eb.water.additionalCharge || 0 : 0;
+
+        const prevMonthTxt = `Permanent flat meter reading from ${flat.lastReadingMonth || "Previous Month"}`;
+        $("calc-elec-prev-month").textContent = prevMonthTxt;
+        $("calc-png-prev-month").textContent = prevMonthTxt;
+        $("calc-water-prev-month").textContent = prevMonthTxt;
+
+        // Meter photos
+        state.calcPhotos = {
+          electricity: eb && eb.electricity ? eb.electricity.photoUrl || "" : "",
+          png: eb && eb.pngGas ? eb.pngGas.photoUrl || "" : "",
+          water: eb && eb.water ? eb.water.photoUrl || "" : "",
+        };
+        renderCalcMeterPhotoPreviews();
+
+        // Additional & Late Fee
+        $("calc-custom-name").value = eb ? eb.customChargeName || "" : "";
+        $("calc-custom-type").value = eb ? eb.customChargeType || "add" : "add";
+        $("calc-custom-amount").value = eb ? eb.customChargeAmount || 0 : 0;
+        $("calc-late-fee").value = eb ? eb.lateFeeAmount || 0 : 0;
+
+        // Carry Forward auto-fill from latest bill closing balance
+        if (eb) {
+          $("calc-carry-type").value = eb.carryForwardType || "pending_due";
+          $("calc-carry-amount").value = eb.carryForwardAmount || 0;
+        } else if (latestBill && Number(latestBill.closingBalance || 0) !== 0) {
+          $("calc-carry-type").value = latestBill.closingBalance > 0 ? "pending_due" : "advance";
+          $("calc-carry-amount").value = Math.abs(latestBill.closingBalance);
+        } else {
+          $("calc-carry-type").value = "pending_due";
+          $("calc-carry-amount").value = 0;
+        }
+        $("calc-carry-hint").textContent = latestBill
+          ? `Auto-filled from ${latestBill.billingMonth} closing balance (₹${formatINR(Math.abs(latestBill.closingBalance || 0))}).`
+          : "No previous carry balance found for this flat.";
+
+        // Payments & Split Installments
+        state.calcInstallments = eb && Array.isArray(eb.installments) ? [...eb.installments] : [];
+        $("calc-total-paid").value = eb ? eb.totalAmountPaid || 0 : 0;
+        $("calc-payment-date").value = eb ? eb.paymentDate || todayISO() : todayISO();
+        $("calc-payment-mode").value = eb ? eb.paymentMode || "UPI" : "UPI";
+        $("calc-notes").value = eb ? eb.notes || "" : "";
+
+        recalcBillTotals();
+      }
+
+      function renderCalcMeterPhotoPreviews() {
+        [
+          ["electricity", "calc-elec-photo-preview"],
+          ["png", "calc-png-photo-preview"],
+          ["water", "calc-water-photo-preview"],
+        ].forEach(([key, imgId]) => {
+          const img = $(imgId);
+          const url = state.calcPhotos[key];
+          if (!img) return;
+          if (url) {
+            img.src = url;
+            img.classList.remove("hidden");
+          } else {
+            img.src = "";
+            img.classList.add("hidden");
+          }
+        });
+      }
+
+      function computeBillTotalsFromForm() {
+        const baseRent = Math.max(0, Number($("calc-base-rent").value) || 0);
+
+        const calcMeter = (prevId, currId, rateId, addId) => {
+          const prev = Number($(prevId).value) || 0;
+          const curr = Number($(currId).value) || 0;
+          const rate = Math.max(0, Number($(rateId).value) || 0);
+          const add = Number($(addId).value) || 0;
+          const units = Math.max(0, curr - prev);
+          const charge = Math.round(units * rate + add);
+          return { prevReading: prev, currentReading: curr, ratePerUnit: rate, additionalCharge: add, units, charge };
+        };
+
+        const electricity = calcMeter("calc-elec-prev", "calc-elec-curr", "calc-elec-rate", "calc-elec-add");
+        const pngGas = calcMeter("calc-png-prev", "calc-png-curr", "calc-png-rate", "calc-png-add");
+        const water = calcMeter("calc-water-prev", "calc-water-curr", "calc-water-rate", "calc-water-add");
+
+        const customType = $("calc-custom-type").value;
+        const customAmt = Math.max(0, Number($("calc-custom-amount").value) || 0);
+        const lateFee = Math.max(0, Number($("calc-late-fee").value) || 0);
+        const netAdditional = (customType === "discount" ? -customAmt : customAmt) + lateFee;
+
+        const carryType = $("calc-carry-type").value;
+        const carryAmount = Math.max(0, Number($("calc-carry-amount").value) || 0);
+        const carrySigned = carryType === "advance" ? -carryAmount : carryAmount;
+
+        const grandTotalBilled = Math.max(
+          0,
+          Math.round(baseRent + electricity.charge + pngGas.charge + water.charge + netAdditional + carrySigned)
+        );
+        const totalPaid = Math.max(0, Number($("calc-total-paid").value) || 0);
+        const closingBalance = grandTotalBilled - totalPaid;
+        const status = closingBalance > 0 ? "Due" : closingBalance < 0 ? "Overpaid" : "Paid";
+
+        return {
+          baseRent,
+          electricity,
+          pngGas,
+          water,
+          customType,
+          customAmt,
+          lateFee,
+          netAdditional,
+          carryType,
+          carryAmount,
+          grandTotalBilled,
+          totalPaid,
+          closingBalance,
+          status,
+        };
+      }
+
+      function recalcBillTotals() {
+        const t = computeBillTotalsFromForm();
+        $("calc-elec-units").textContent = `${t.electricity.units} Units`;
+        $("calc-elec-charge").textContent = `₹${formatINR(t.electricity.charge)}`;
+        $("calc-png-units").textContent = `${t.pngGas.units} Units`;
+        $("calc-png-charge").textContent = `₹${formatINR(t.pngGas.charge)}`;
+        $("calc-water-units").textContent = `${t.water.units} Units`;
+        $("calc-water-charge").textContent = `₹${formatINR(t.water.charge)}`;
+
+        $("calc-net-additional").textContent = `Net Additional: ${t.netAdditional >= 0 ? "+" : "-"}₹${formatINR(Math.abs(t.netAdditional))}`;
+        $("calc-grand-total").textContent = `₹${formatINR(t.grandTotalBilled)}`;
+        $("calc-live-badge").textContent = `New Month Calculation ₹${formatINR(t.grandTotalBilled)}`;
+        $("calc-split-count-label").textContent = `Split / Partial Installments (${state.calcInstallments.length})`;
+
+        const box = $("calc-closing-balance-box");
+        const txt = $("calc-closing-balance-text");
+        box.className = "rounded-xl border px-4 py-2.5 flex items-center justify-between text-sm font-bold font-mono tabular-nums ";
+        if (t.closingBalance > 0) {
+          box.className += "border-rose-400/40 bg-rose-500/15 text-rose-200";
+          txt.textContent = `Due ₹${formatINR(t.closingBalance)}`;
+        } else if (t.closingBalance < 0) {
+          box.className += "border-sky-400/40 bg-sky-500/15 text-sky-200";
+          txt.textContent = `Advance ₹${formatINR(Math.abs(t.closingBalance))}`;
+        } else {
+          box.className += "border-emerald-400/40 bg-emerald-500/15 text-emerald-200";
+          txt.textContent = "Fully Settled (₹0)";
+        }
+      }
+
+      function renderSplitInstallmentsModal() {
+        const list = $("inst-list");
+        const sum = state.calcInstallments.reduce((s, i) => s + (Number(i.amount) || 0), 0);
+        $("inst-total-label").textContent = `Installments Total: ₹${formatINR(sum)}`;
+        if (state.calcInstallments.length === 0) {
+          list.innerHTML = `<p class="text-center text-xs text-slate-400 py-3">No partial installments logged yet.</p>`;
+          return;
+        }
+        list.innerHTML = state.calcInstallments
+          .map(
+            (inst) => `
+              <div class="flex items-center justify-between rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs">
+                <div>
+                  <div class="font-bold font-mono text-emerald-300">₹${formatINR(inst.amount)} · ${esc(inst.mode)}</div>
+                  <div class="text-slate-300">${esc(inst.date)} — ${esc(inst.note)}</div>
+                </div>
+                <button type="button" data-remove-inst="${esc(inst.id)}" class="p-1.5 text-rose-300 hover:bg-rose-500/20 rounded-lg cursor-pointer">
+                  <i data-lucide="trash-2" class="h-3.5 w-3.5"></i>
+                </button>
+              </div>
+            `
+          )
+          .join("");
+        refreshIcons();
+      }
+
+      /* ======================================================================
+         9. TAB 2: HISTORY LEDGER & UPI QR RECEIPT MODAL
+         ====================================================================== */
+      function renderHistoryTab() {
+        const flat = getActiveFlat();
+        if (!flat) return;
+        const bills = getFlatBills(flat.id);
+        $("history-record-count").textContent = `${bills.length} ${bills.length === 1 ? "Record" : "Records"}`;
+        const tbody = $("history-table-body");
+        if (bills.length === 0) {
+          tbody.innerHTML = `
+            <tr>
+              <td colSpan="9" class="px-6 py-10 text-center font-sans text-slate-300">
+                No bills generated yet for this flat. Use the Calculation tab to create the first monthly bill.
+              </td>
+            </tr>
+          `;
+          return;
+        }
+        tbody.innerHTML = bills
+          .map((bill) => {
+            const isDue = Number(bill.closingBalance || 0) > 0;
+            return `
+              <tr data-open-receipt="${esc(bill.id)}" class="hover:bg-sky-500/15 transition cursor-pointer group">
+                <td class="px-4 py-3.5 font-sans font-bold text-white flex items-center gap-2">
+                  <i data-lucide="qr-code" class="h-4 w-4 text-sky-400 opacity-80 group-hover:opacity-100"></i>
+                  <span>${esc(bill.billingMonth)}</span>
+                </td>
+                <td class="px-4 py-3.5 font-sans text-slate-200">${esc(bill.renterName)}</td>
+                <td class="px-4 py-3.5 text-right text-slate-100">₹${formatINR(bill.baseRent)}</td>
+                <td class="px-4 py-3.5 text-right text-amber-200">₹${formatINR(bill.electricity && bill.electricity.charge)}</td>
+                <td class="px-4 py-3.5 text-right text-orange-200">₹${formatINR(bill.pngGas && bill.pngGas.charge)}</td>
+                <td class="px-4 py-3.5 text-right text-sky-200">₹${formatINR(bill.water && bill.water.charge)}</td>
+                <td class="px-4 py-3.5 text-right font-bold text-white">₹${formatINR(bill.grandTotalBilled)}</td>
+                <td class="px-4 py-3.5 text-right font-semibold text-emerald-300">₹${formatINR(bill.totalAmountPaid)}</td>
+                <td class="px-4 py-3.5 text-center font-sans">
+                  <span class="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold ${
+                    isDue
+                      ? "bg-rose-500/25 text-rose-200 border border-rose-400/40"
+                      : "bg-emerald-500/25 text-emerald-200 border border-emerald-400/40"
+                  }">
+                    ${isDue ? `Due ₹${formatINR(bill.closingBalance)}` : "Paid"}
+                  </span>
+                </td>
+              </tr>
+            `;
+          })
+          .join("");
+        refreshIcons();
+      }
+
+      function openReceiptModal(bill) {
+        if (!bill) return;
+        state.activeReceiptBill = bill;
+        $("rec-property-name").textContent = bill.propertyName || "Property";
+        $("rec-flat-renter").textContent = `${bill.flatName} · ${bill.renterName} (Unique ID: ${bill.renterId || "—"})`;
+        $("rec-month").textContent = bill.billingMonth || "";
+        $("rec-date").textContent = `Date: ${bill.billingDate || todayISO()}`;
+
+        const rows = [
+          ["Monthly Base Rent", "Fixed", bill.baseRent],
+          ["Electricity", `${bill.electricity.prevReading} → ${bill.electricity.currentReading} (${bill.electricity.units} u)`, bill.electricity.charge],
+          ["PNG Gas", `${bill.pngGas.prevReading} → ${bill.pngGas.currentReading} (${bill.pngGas.units} u)`, bill.pngGas.charge],
+          ["Water", `${bill.water.prevReading} → ${bill.water.currentReading} (${bill.water.units} u)`, bill.water.charge],
+        ];
+        if (bill.netAdditional) {
+          rows.push([bill.customChargeName || "Additional / Late Fee", bill.lateFeeAmount ? `Late Fee ₹${formatINR(bill.lateFeeAmount)}` : "Adjustment", bill.netAdditional]);
+        }
+        if (bill.carryForwardAmount) {
+          rows.push([
+            bill.carryForwardType === "advance" ? "Previous Advance (-)" : "Previous Pending Due (+)",
+            "Carry Forward",
+            bill.carryForwardType === "advance" ? -bill.carryForwardAmount : bill.carryForwardAmount,
+          ]);
+        }
+
+        $("rec-items-body").innerHTML = rows
+          .map(
+            ([label, detail, amt]) => `
+              <tr>
+                <td class="px-4 py-2 font-sans font-semibold text-slate-800">${esc(label)}</td>
+                <td class="px-4 py-2 text-right text-slate-500">${esc(detail)}</td>
+                <td class="px-4 py-2 text-right font-bold text-slate-900">${amt < 0 ? "-" : ""}₹${formatINR(Math.abs(amt))}</td>
+              </tr>
+            `
+          )
+          .join("");
+
+        $("rec-grand-total").textContent = `₹${formatINR(bill.grandTotalBilled)}`;
+        $("rec-total-paid").textContent = `₹${formatINR(bill.totalAmountPaid)}`;
+        const bal = Number(bill.closingBalance || 0);
+        const balEl = $("rec-closing-balance");
+        balEl.textContent = bal > 0 ? `Due ₹${formatINR(bal)}` : bal < 0 ? `Advance ₹${formatINR(Math.abs(bal))}` : "Settled (₹0)";
+        balEl.className = "px-4 py-2.5 text-right font-extrabold " + (bal > 0 ? "text-rose-600" : "text-emerald-600");
+
+        $("rec-upi-name").textContent = bill.upiDisplayName || bill.propertyName || "Owner";
+        $("rec-upi-id").textContent = bill.upiId || "Not Configured";
+        $("rec-owner-phone").textContent = bill.ownerPhone || "—";
+        $("rec-notes").textContent = bill.notes ? `Note: ${bill.notes}` : "";
+
+        const payAmt = bal > 0 ? bal : bill.grandTotalBilled;
+        const upiUri = bill.upiId
+          ? `upi://pay?pa=${encodeURIComponent(bill.upiId)}&pn=${encodeURIComponent(bill.upiDisplayName || bill.propertyName || "KirayaHub")}&am=${payAmt}&cu=INR&tn=${encodeURIComponent(`${bill.flatName} ${bill.billingMonth} Rent`)}`
+          : `KirayaHub Rent Receipt: ${bill.flatName} ${bill.billingMonth} Total INR ${bill.grandTotalBilled}`;
+
+        const canvas = $("rec-qr-canvas");
+        if (window.QRCode && canvas) {
+          window.QRCode.toCanvas(canvas, upiUri, { width: 128, margin: 1 }, () => {});
+        }
+        openModal("modal-receipt");
+      }
+
+      /* ======================================================================
+         10. TAB 3: PROFILE (3-COLUMN + GOOGLE DRIVE DOCS + BHK + CHECKLIST)
+         ====================================================================== */
+      function hydrateProfileTab() {
+        const flat = getActiveFlat();
+        if (!flat) return;
+        const prop = getActiveFlatProperty(flat);
+
+        $("prof-renter-name").value = flat.renterName || "";
+        $("prof-unique-id").value = flat.uniqueId || flat.renterId || "—";
+        $("prof-aadhaar").value = flat.aadhaarNumber || "";
+        $("prof-mobile").value = flat.mobileNumber || "";
+        $("prof-alt-mobile").value = flat.altMobileNumber || "";
+        $("prof-address").value = flat.address || "";
+        state.profPayMode = flat.rentPaymentMode || "Advance";
+        updateProfilePayModeButtons();
+
+        state.profFamilyMembers = Array.isArray(flat.familyMembers) ? [...flat.familyMembers] : [];
+        $("prof-family-count").value = flat.totalFamilyMembers || Math.max(1, state.profFamilyMembers.length);
+        updateFamilySummary();
+
+        $("prof-status").value = flat.renterStatus || "Active";
+        $("prof-join-date").value = flat.joinDate || "";
+        $("prof-end-date").value = flat.endDate || "";
+
+        // Documents
+        state.profDocs = {
+          renterPhotoUrl: flat.renterPhotoUrl || "",
+          aadhaarFrontUrl: flat.aadhaarFrontUrl || "",
+          aadhaarBackUrl: flat.aadhaarBackUrl || "",
+        };
+        renderProfileDocsUI();
+        updateAadhaarStatusIndicator();
+
+        // Utility & Rates
+        $("prof-rent-amount").value = flat.rentAmount || 0;
+        $("prof-flat-name").value = flat.flatName || "";
+        $("prof-png-num").value = flat.pngNumber || "";
+        $("prof-png-meter").value = flat.pngMeterNumber || "";
+        $("prof-png-rate").value = flat.pngFixedRate || 0;
+        $("prof-water-num").value = flat.waterNumber || "";
+        $("prof-water-meter").value = flat.waterMeterNumber || "";
+        $("prof-water-rate").value = flat.waterFixedRate || 0;
+        $("prof-elec-meter").value = flat.electricityMeterNumber || "";
+        $("prof-elec-rate").value = flat.electricityFixedRate || 0;
+        $("prof-prop-address").value = prop ? prop.address || "" : "";
+        $("prof-prop-upi").value = prop ? prop.upiId || "" : "";
+        $("prof-prop-upi-name").value = prop ? prop.upiDisplayName || "" : "";
+        $("prof-prop-phone").value = prop ? prop.ownerPhone || "" : "";
+
+        // BHK
+        state.profBhk = {
+          flatLocation: (flat.bhk && flat.bhk.flatLocation) || "",
+          rooms: Number(flat.bhk && flat.bhk.rooms) || 0,
+          kitchen: Number(flat.bhk && flat.bhk.kitchen) || 0,
+          bathroom: Number(flat.bhk && flat.bhk.bathroom) || 0,
+          hall: Number(flat.bhk && flat.bhk.hall) || 0,
+        };
+        renderBhkUI();
+
+        // Checklist
+        const chk = flat.checklist || {};
+        $("chk-fans").value = chk.ceilingFans || 0;
+        $("chk-bulbs").value = chk.ledBulbsTubes || 0;
+        $("chk-geyser").value = chk.geyserExhaust || 0;
+        $("chk-keys").value = chk.doorKeysHanded || 0;
+        $("chk-seal").value = chk.subMeterSealStatus || "Intact & Verified";
+        $("chk-paint").value = chk.wallPaintAndTaps || "Fresh / Good Condition";
+        $("chk-remarks").value = chk.remarks || "";
+      }
+
+      function updateProfilePayModeButtons() {
+        document.querySelectorAll(".prof-pay-mode-btn").forEach((btn) => {
+          const active = btn.getAttribute("data-pay-mode") === state.profPayMode;
+          btn.className = active
+            ? "prof-pay-mode-btn h-9 rounded-lg text-xs font-bold border border-[#007BFF] bg-[#007BFF]/30 text-white transition cursor-pointer"
+            : "prof-pay-mode-btn h-9 rounded-lg text-xs font-bold border border-white/15 bg-white/5 text-slate-300 hover:bg-white/10 transition cursor-pointer";
+        });
+      }
+
+      function updateFamilySummary() {
+        const el = $("prof-family-summary");
+        if (state.profFamilyMembers.length > 0) {
+          el.textContent = `${state.profFamilyMembers.length} member profile(s) recorded`;
+          el.classList.remove("hidden");
+        } else {
+          el.classList.add("hidden");
+        }
+      }
+
+      function updateAadhaarStatusIndicator() {
+        const flat = getActiveFlat();
+        const digits = String($("prof-aadhaar").value || "").replace(/\D/g, "");
+        const box = $("prof-aadhaar-status-box");
+        const badge = $("prof-aadhaar-status-badge");
+        let status = "NEW RENTER";
+        if (digits.length === 12 && flat) {
+          const activeOther = state.workspace.flats.find(
+            (f) => f.id !== flat.id && f.renterStatus === "Active" && String(f.aadhaarNumber || "").replace(/\D/g, "") === digits
+          );
+          const past = state.workspace.renterHistory.find(
+            (r) => String(r.aadhaarNumber || "").replace(/\D/g, "") === digits
+          );
+          if (activeOther) status = "ACTIVE ON ANOTHER FLAT";
+          else if (past) status = "RETURNING RENTER";
+        }
+        badge.textContent = status;
+        box.className = "rounded-xl border px-3.5 py-2.5 flex items-center justify-between text-xs ";
+        if (status === "ACTIVE ON ANOTHER FLAT") {
+          box.className += "border-rose-400/40 bg-rose-500/15 text-rose-200";
+        } else if (status === "RETURNING RENTER") {
+          box.className += "border-sky-400/40 bg-sky-500/15 text-sky-200";
+        } else {
+          box.className += "border-emerald-400/40 bg-emerald-500/15 text-emerald-200";
+        }
+      }
+
+      function renderProfileDocsUI() {
+        const slots = [
+          ["renterPhoto", state.profDocs.renterPhotoUrl],
+          ["aadhaarFront", state.profDocs.aadhaarFrontUrl],
+          ["aadhaarBack", state.profDocs.aadhaarBackUrl],
+        ];
+        let count = 0;
+        slots.forEach(([key, url]) => {
+          const zoomBtn = $("doc-zoom-" + key);
+          const img = $("doc-img-" + key);
+          const empty = $("doc-empty-" + key);
+          const hint = $("doc-hint-" + key);
+          if (url) {
+            count++;
+            img.src = url;
+            zoomBtn.classList.remove("hidden");
+            empty.classList.add("hidden");
+            hint.textContent = "Click Photo to Zoom";
+          } else {
+            img.src = "";
+            zoomBtn.classList.add("hidden");
+            empty.classList.remove("hidden");
+            hint.textContent = "Upload to Google Drive";
+          }
+        });
+        $("prof-kyc-count").textContent = `${count}/3 Uploaded`;
+      }
+
+      function renderBhkUI() {
+        $("prof-flat-location").value = state.profBhk.flatLocation || "";
+        $("bhk-val-rooms").textContent = String(state.profBhk.rooms);
+        $("bhk-val-kitchen").textContent = String(state.profBhk.kitchen);
+        $("bhk-val-bathroom").textContent = String(state.profBhk.bathroom);
+        $("bhk-val-hall").textContent = String(state.profBhk.hall);
+        $("prof-bhk-summary").textContent = formatBhkSummary(state.profBhk);
+      }
+
+      function renderFamilyModalList() {
+        $("family-modal-title").textContent = `Family Member Details (${state.profFamilyMembers.length})`;
+        const list = $("fm-list");
+        if (state.profFamilyMembers.length === 0) {
+          list.innerHTML = `<p class="text-center text-xs text-slate-400 py-3">No family members added yet.</p>`;
+          return;
+        }
+        list.innerHTML = state.profFamilyMembers
+          .map(
+            (fm) => `
+              <div class="flex items-center justify-between rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs">
+                <div>
+                  <div class="font-bold text-white">${esc(fm.name)} (${esc(fm.relation || "Member")}) ${fm.age ? "· " + esc(fm.age) + " yrs" : ""}</div>
+                  <div class="text-slate-300 font-mono">${esc(fm.mobile || "No mobile")} ${fm.aadhaar ? "· " + esc(fm.aadhaar) : ""}</div>
+                </div>
+                <button type="button" data-remove-fm="${esc(fm.id)}" class="p-1.5 text-rose-300 hover:bg-rose-500/20 rounded-lg cursor-pointer">
+                  <i data-lucide="trash-2" class="h-3.5 w-3.5"></i>
+                </button>
+              </div>
+            `
+          )
+          .join("");
+        refreshIcons();
+      }
+
+      function openZoomPhoto(title, url) {
+        if (!url) return;
+        $("zoom-photo-title").textContent = title || "Document Preview";
+        $("zoom-photo-img").src = url;
+        openModal("modal-zoom-photo");
+      }
+
+      async function saveFlatUpdate(updatedFlat, updatedProperty, toastMessage) {
+        state.workspace.flats = state.workspace.flats.map((f) => (f.id === updatedFlat.id ? updatedFlat : f));
+        if (updatedProperty) {
+          state.workspace.properties = state.workspace.properties.map((p) => (p.id === updatedProperty.id ? updatedProperty : p));
+        }
+        syncRenterHistoryLocal(updatedFlat);
+        persistWorkspaceLocal();
+        rebuildNotifications();
+        renderInsideFlatHeader();
+        showToast(toastMessage);
+        const prop = updatedProperty || getActiveFlatProperty(updatedFlat);
+        const res = await callAppsScript("save_flat", {
+          flat: updatedFlat,
+          property: updatedProperty || undefined,
+          propertyName: prop ? prop.name : "",
+          syncSnapshot: buildSyncSnapshot(),
+        });
+        if (!res.ok) showToast(res.error || "Saved locally; check Google Apps Script sync.", true);
+      }
+
+      function syncRenterHistoryLocal(flat) {
+        const rName = String(flat.renterName || "").trim();
+        if (!rName) return;
+        const prop = getActiveFlatProperty(flat);
+        const uid = flat.uniqueId || flat.renterId || `RNT-${flat.flatName}`;
+        const existingIdx = state.workspace.renterHistory.findIndex(
+          (r) => r.flatId === flat.id && (r.uniqueId === uid || r.renterId === uid)
+        );
+        const rec = {
+          id: existingIdx >= 0 ? state.workspace.renterHistory[existingIdx].id : "rh_" + Date.now(),
+          flatId: flat.id,
+          propertyId: flat.propertyId,
+          propertyName: prop ? prop.name : "",
+          flatName: flat.flatName,
+          renterId: uid,
+          uniqueId: uid,
+          renterName: rName,
+          status: flat.renterStatus || "Active",
+          mobileNumber: flat.mobileNumber || "",
+          altMobileNumber: flat.altMobileNumber || "",
+          aadhaarNumber: flat.aadhaarNumber || "",
+          address: flat.address || "",
+          rentPaymentMode: flat.rentPaymentMode || "Advance",
+          totalFamilyMembers: flat.totalFamilyMembers || 0,
+          joinDate: flat.joinDate || "",
+          endDate: flat.endDate || "",
+          rentAmount: flat.rentAmount || 0,
+          electricityMeterNumber: flat.electricityMeterNumber || "",
+          pngMeterNumber: flat.pngMeterNumber || "",
+          waterMeterNumber: flat.waterMeterNumber || "",
+          renterPhotoUrl: flat.renterPhotoUrl || "",
+          aadhaarFrontUrl: flat.aadhaarFrontUrl || "",
+          aadhaarBackUrl: flat.aadhaarBackUrl || "",
+        };
+        if (existingIdx >= 0) state.workspace.renterHistory[existingIdx] = rec;
+        else state.workspace.renterHistory.unshift(rec);
+      }
+
+      /* ======================================================================
+         11. TAB 4: RENTER HISTORY & FULL VIEW PROFILE MODAL
+         ====================================================================== */
+      function buildRenterSummary(renterId, flatId) {
+        const bills = (state.workspace.bills || []).filter(
+          (b) => b.flatId === flatId && (b.renterId === renterId || !renterId)
+        );
+        const totalBilled = bills.reduce((s, b) => s + (Number(b.grandTotalBilled) || 0), 0);
+        const totalPaid = bills.reduce((s, b) => s + (Number(b.totalAmountPaid) || 0), 0);
+        const totalRent = bills.reduce((s, b) => s + (Number(b.baseRent) || 0), 0);
+        const totalUtility = bills.reduce(
+          (s, b) => s + (Number(b.electricity && b.electricity.charge) || 0) + (Number(b.pngGas && b.pngGas.charge) || 0) + (Number(b.water && b.water.charge) || 0),
+          0
+        );
+        return { bills, totalBilled, totalPaid, totalRent, totalUtility, balance: Math.max(0, totalBilled - totalPaid) };
+      }
+
+      function renderRenterHistoryTab() {
+        const flat = getActiveFlat();
+        if (!flat) return;
+        const q = ($("renter-history-search").value || "").trim().toLowerCase();
+        const profiles = (state.workspace.renterHistory || []).filter((p) => {
+          if (p.flatId && p.flatId !== flat.id) return false;
+          if (!q) return true;
+          return (
+            String(p.renterName || "").toLowerCase().includes(q) ||
+            String(p.mobileNumber || "").toLowerCase().includes(q) ||
+            String(p.aadhaarNumber || "").toLowerCase().includes(q) ||
+            String(p.uniqueId || p.renterId || "").toLowerCase().includes(q)
+          );
+        });
+
+        $("renter-history-count").textContent = `Showing ${profiles.length} tenant(s)`;
+        const list = $("renter-history-list");
+        if (profiles.length === 0) {
+          list.innerHTML = `<div class="rounded-2xl border border-white/15 bg-slate-950/65 p-8 text-center text-sm text-slate-300">No active or left tenants matched your search.</div>`;
+          return;
+        }
+
+        list.innerHTML = profiles
+          .map((profile) => {
+            const sum = buildRenterSummary(profile.uniqueId || profile.renterId, flat.id);
+            const isActive = profile.status === "Active";
+            const expanded = state.renterHistoryExpandedId === profile.id;
+            return `
+              <div class="rounded-2xl border border-white/20 bg-slate-950/65 backdrop-blur-xl p-5 space-y-4">
+                <div class="flex flex-wrap items-start justify-between gap-3">
+                  <div class="space-y-1">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <h3 class="text-lg font-extrabold text-white">${esc(profile.renterName)}</h3>
+                      <span class="rounded-lg px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider ${
+                        isActive ? "bg-emerald-500/25 text-emerald-200 border border-emerald-400/40" : "bg-slate-600/40 text-slate-200 border border-white/20"
+                      }">${isActive ? "Active Tenant" : "Left"}</span>
+                      <span class="text-xs font-mono text-sky-300">Unique ID: ${esc(profile.uniqueId || profile.renterId)}</span>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-300 font-mono">
+                      <span>Mobile: ${esc(profile.mobileNumber || "—")}</span>
+                      <span>Aadhaar: ${esc(profile.aadhaarNumber || "—")}</span>
+                      <span>Stay: ${esc(profile.joinDate || "—")} to ${isActive ? "Present" : esc(profile.endDate || "Vacated")}</span>
+                    </div>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <button type="button" data-fvp-open="${esc(profile.id)}" class="inline-flex items-center gap-1.5 rounded-xl bg-[#007BFF] hover:bg-blue-500 px-3.5 py-2 text-xs font-bold text-white cursor-pointer transition">
+                      <i data-lucide="eye" class="h-3.5 w-3.5"></i><span>View Profile</span>
+                    </button>
+                    ${
+                      isActive
+                        ? `<button type="button" data-jump-edit-profile class="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 hover:bg-white/20 px-3.5 py-2 text-xs font-bold text-white cursor-pointer transition">
+                            <i data-lucide="pencil" class="h-3.5 w-3.5"></i><span>Edit Profile</span>
+                          </button>`
+                        : ""
+                    }
+                  </div>
+                </div>
+
+                <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5 font-mono tabular-nums">
+                  <div class="rounded-xl border border-white/15 bg-white/5 p-3">
+                    <div class="font-sans text-[10px] font-bold uppercase tracking-wider text-slate-400">TOTAL BILLED</div>
+                    <div class="mt-1 text-base font-bold text-white">₹${formatINR(sum.totalBilled)}</div>
+                  </div>
+                  <div class="rounded-xl border border-emerald-400/25 bg-emerald-500/10 p-3">
+                    <div class="font-sans text-[10px] font-bold uppercase tracking-wider text-emerald-300">TOTAL PAID</div>
+                    <div class="mt-1 text-base font-bold text-emerald-200">₹${formatINR(sum.totalPaid)}</div>
+                  </div>
+                  <div class="rounded-xl border border-white/15 bg-white/5 p-3">
+                    <div class="font-sans text-[10px] font-bold uppercase tracking-wider text-slate-400">TOTAL RENT</div>
+                    <div class="mt-1 text-base font-bold text-white">₹${formatINR(sum.totalRent)}</div>
+                  </div>
+                  <div class="rounded-xl border border-white/15 bg-white/5 p-3">
+                    <div class="font-sans text-[10px] font-bold uppercase tracking-wider text-slate-400">TOTAL UTILITY</div>
+                    <div class="mt-1 text-base font-bold text-amber-200">₹${formatINR(sum.totalUtility)}</div>
+                  </div>
+                  <div class="rounded-xl border p-3 ${sum.balance > 0 ? "border-rose-400/35 bg-rose-500/15" : "border-emerald-400/35 bg-emerald-500/15"}">
+                    <div class="font-sans text-[10px] font-bold uppercase tracking-wider text-slate-200">BALANCE STATUS</div>
+                    <div class="mt-1 text-sm font-bold ${sum.balance > 0 ? "text-rose-200" : "text-emerald-200"}">
+                      ${sum.balance > 0 ? "Due ₹" + formatINR(sum.balance) : "Fully Paid (₹0)"}
+                    </div>
+                  </div>
+                </div>
+
+                <div class="rounded-xl border border-white/15 bg-slate-900/60 overflow-hidden">
+                  <button type="button" data-rh-toggle="${esc(profile.id)}" class="w-full flex items-center justify-between px-4 py-2.5 text-xs font-bold text-sky-200 hover:bg-white/5 cursor-pointer transition">
+                    <span>Monthly Bills &amp; Invoices (${sum.bills.length}) - Click to View</span>
+                    <i data-lucide="${expanded ? "chevron-up" : "chevron-down"}" class="h-4 w-4"></i>
+                  </button>
+                  ${
+                    expanded
+                      ? `<div class="divide-y divide-white/10 border-t border-white/10">
+                          ${
+                            sum.bills.length
+                              ? sum.bills
+                                  .map(
+                                    (b) => `
+                                      <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs">
+                                        <div>
+                                          <div class="font-bold text-white">${esc(b.billingMonth)}</div>
+                                          <div class="font-mono text-slate-300">Billed ₹${formatINR(b.grandTotalBilled)} · Paid ₹${formatINR(b.totalAmountPaid)}</div>
+                                        </div>
+                                        <button type="button" data-open-receipt="${esc(b.id)}" class="inline-flex items-center gap-1 rounded-lg bg-sky-600 hover:bg-sky-500 px-2.5 py-1 text-[11px] font-bold text-white cursor-pointer">
+                                          <i data-lucide="receipt" class="h-3 w-3"></i><span>Receipt</span>
+                                        </button>
+                                      </div>
+                                    `
+                                  )
+                                  .join("")
+                              : `<p class="px-4 py-3 text-xs text-slate-400">No invoices found for this tenant.</p>`
+                          }
+                        </div>`
+                      : ""
+                  }
+                </div>
+              </div>
+            `;
+          })
+          .join("");
+        refreshIcons();
+      }
+
+      function openFullRenterProfileModal(profileId) {
+        const flat = getActiveFlat();
+        const profile = (state.workspace.renterHistory || []).find((p) => p.id === profileId);
+        if (!profile || !flat) return;
+        const sum = buildRenterSummary(profile.uniqueId || profile.renterId, flat.id);
+        $("fvp-name").textContent = profile.renterName;
+        $("fvp-subtitle").textContent = `${profile.propertyName || ""} — ${profile.flatName || flat.flatName} · Unique ID: ${profile.uniqueId || profile.renterId} (${profile.status})`;
+
+        const docs = [
+          ["1. Renter Profile Photo", profile.renterPhotoUrl],
+          ["2. Aadhaar Front", profile.aadhaarFrontUrl],
+          ["3. Aadhaar Back", profile.aadhaarBackUrl],
+        ];
+
+        $("fvp-body").innerHTML = `
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+            <div class="rounded-2xl border border-white/15 bg-white/5 p-4 space-y-1.5">
+              <div class="font-bold text-sky-300 uppercase tracking-wider mb-2">Personal Details</div>
+              <div>Mobile: <span class="font-mono text-white">${esc(profile.mobileNumber || "—")}</span></div>
+              <div>Alt Mobile: <span class="font-mono text-white">${esc(profile.altMobileNumber || "—")}</span></div>
+              <div>Aadhaar: <span class="font-mono text-white">${esc(profile.aadhaarNumber || "—")}</span></div>
+              <div>Address: <span class="text-slate-200">${esc(profile.address || "—")}</span></div>
+              <div>Family Members: <span class="font-mono text-white">${esc(profile.totalFamilyMembers || 0)}</span></div>
+              <div>Payment Mode: <span class="text-white">${esc(profile.rentPaymentMode || "Advance")}</span></div>
+            </div>
+            <div class="rounded-2xl border border-white/15 bg-white/5 p-4 space-y-1.5">
+              <div class="font-bold text-amber-300 uppercase tracking-wider mb-2">Flat &amp; Utility Meters</div>
+              <div>Monthly Rent: <span class="font-mono text-white">₹${formatINR(profile.rentAmount)}</span></div>
+              <div>Electricity Meter: <span class="font-mono text-white">${esc(profile.electricityMeterNumber || "—")}</span></div>
+              <div>PNG Gas Meter: <span class="font-mono text-white">${esc(profile.pngMeterNumber || "—")}</span></div>
+              <div>Water Meter: <span class="font-mono text-white">${esc(profile.waterMeterNumber || "—")}</span></div>
+              <div>Join Date: <span class="font-mono text-white">${esc(profile.joinDate || "—")}</span></div>
+              <div>End Date: <span class="font-mono text-white">${esc(profile.endDate || "Active")}</span></div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            ${docs
+              .map(
+                ([label, url]) => `
+                  <div class="rounded-2xl border border-white/15 bg-white/5 p-3 space-y-2">
+                    <div class="text-xs font-bold text-slate-200">${esc(label)}</div>
+                    ${
+                      url
+                        ? `<button type="button" data-zoom-url="${esc(url)}" data-zoom-title="${esc(label)}" class="relative w-full h-32 rounded-xl overflow-hidden border border-white/20 group cursor-pointer">
+                            <img src="${esc(url)}" alt="${esc(label)}" class="w-full h-full object-cover" />
+                          </button>`
+                        : `<div class="h-32 rounded-xl border border-dashed border-white/20 bg-slate-950/50 flex items-center justify-center text-xs text-slate-400">Not Uploaded Yet</div>`
+                    }
+                  </div>
+                `
+              )
+              .join("")}
+          </div>
+
+          <div class="rounded-2xl border border-white/15 bg-white/5 overflow-hidden">
+            <div class="px-4 py-3 border-b border-white/10 text-xs font-bold uppercase tracking-wider text-slate-200">
+              Monthly Invoices (${sum.bills.length})
+            </div>
+            <div class="divide-y divide-white/10">
+              ${
+                sum.bills.length
+                  ? sum.bills
+                      .map(
+                        (b) => `
+                          <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs">
+                            <div>
+                              <div class="font-bold text-white">${esc(b.billingMonth)}</div>
+                              <div class="font-mono text-slate-300">Rent ₹${formatINR(b.baseRent)} · Total ₹${formatINR(b.grandTotalBilled)}</div>
+                            </div>
+                            <button type="button" data-open-receipt="${esc(b.id)}" class="inline-flex items-center gap-1 rounded-lg bg-[#007BFF] hover:bg-blue-500 px-3 py-1 text-xs font-bold text-white cursor-pointer">
+                              <i data-lucide="receipt" class="h-3.5 w-3.5"></i><span>Receipt</span>
+                            </button>
+                          </div>
+                        `
+                      )
+                      .join("")
+                  : `<p class="p-4 text-xs text-slate-400">No monthly invoices recorded yet.</p>`
+              }
+            </div>
+          </div>
+        `;
+        openModal("modal-full-renter-profile");
+      }
+
+      /* ======================================================================
+         12. TAB 5: INTERACTIVE SVG ANALYTICS GRAPH
+         ====================================================================== */
+      function renderGraphTab() {
+        const flat = getActiveFlat();
+        if (!flat) return;
+        const ordered = getFlatBills(flat.id).reverse().slice(-8);
+
+        // Mode buttons
+        document.querySelectorAll(".graph-mode-btn").forEach((btn) => {
+          const active = btn.getAttribute("data-graph-mode") === state.graphMode;
+          btn.className = active
+            ? "graph-mode-btn rounded-lg bg-[#007BFF] text-white px-3 py-1.5 transition cursor-pointer"
+            : "graph-mode-btn rounded-lg text-slate-300 hover:text-white px-3 py-1.5 transition cursor-pointer";
+        });
+
+        // Legend
+        const legend = $("graph-legend");
+        if (state.graphMode === "paidVsDue") {
+          legend.innerHTML = `
+            <span class="inline-flex items-center gap-1.5"><span class="h-3 w-3 rounded-sm bg-[#10b981]"></span> Paid Amount</span>
+            <span class="inline-flex items-center gap-1.5"><span class="h-3 w-3 rounded-sm bg-[#f43f5e]"></span> Due Amount</span>
+          `;
+        } else {
+          legend.innerHTML = `
+            ${state.graphMode === "breakdown" ? `<span class="inline-flex items-center gap-1.5"><span class="h-3 w-3 rounded-sm bg-[#3b82f6]"></span> Rent</span>` : ""}
+            <span class="inline-flex items-center gap-1.5"><span class="h-3 w-3 rounded-sm bg-[#f59e0b]"></span> Electricity</span>
+            <span class="inline-flex items-center gap-1.5"><span class="h-3 w-3 rounded-sm bg-[#f97316]"></span> PNG Gas</span>
+            <span class="inline-flex items-center gap-1.5"><span class="h-3 w-3 rounded-sm bg-[#38bdf8]"></span> Water</span>
+          `;
+        }
+
+        const emptyEl = $("graph-empty-state");
+        const wrapEl = $("graph-svg-wrap");
+        const stripEl = $("graph-detail-strip");
+
+        if (ordered.length === 0) {
+          emptyEl.classList.remove("hidden");
+          wrapEl.classList.add("hidden");
+          stripEl.classList.add("hidden");
+          return;
+        }
+
+        emptyEl.classList.add("hidden");
+        wrapEl.classList.remove("hidden");
+        stripEl.classList.remove("hidden");
+
+        const activeBill = ordered.find((b) => b.id === state.graphSelectedBillId) || ordered[ordered.length - 1];
+        state.graphSelectedBillId = activeBill.id;
+
+        let maxVal = 5000;
+        if (state.graphMode === "utilities") {
+          const raw = Math.max(...ordered.map((b) => Math.max(b.electricity.charge, b.pngGas.charge, b.water.charge, 500)));
+          maxVal = Math.max(500, Math.ceil(raw / 500) * 500);
+        } else {
+          const raw = Math.max(...ordered.map((b) => Math.max(b.grandTotalBilled, b.totalAmountPaid, b.baseRent, 1000)));
+          maxVal = Math.max(1000, Math.ceil(raw / 5000) * 5000);
+        }
+
+        const svgWidth = 860;
+        const left = 68;
+        const right = svgWidth - 28;
+        const slot = (right - left) / ordered.length;
+
+        let parts = [];
+        [0, 0.25, 0.5, 0.75, 1].forEach((r) => {
+          const y = 232 - r * 195;
+          const v = Math.round(maxVal * r);
+          const lbl = v >= 1000 ? `₹${(v / 1000).toFixed(v % 1000 === 0 ? 0 : 1)}k` : `₹${v}`;
+          parts.push(`<line x1="${left}" x2="${right}" y1="${y}" y2="${y}" stroke="rgba(255,255,255,0.12)" stroke-dasharray="4 4" />`);
+          parts.push(`<text x="${left - 10}" y="${y + 4}" text-anchor="end" fill="#94a3b8" font-size="11" font-family="JetBrains Mono, monospace">${lbl}</text>`);
+        });
+
+        ordered.forEach((b, idx) => {
+          const cx = left + slot * (idx + 0.5);
+          const sel = b.id === activeBill.id;
+          const shortM = String(b.billingMonth || "").split(" ")[0].slice(0, 3) + " '" + String(b.billingMonthKey || "").slice(2, 4);
+          let bars = "";
+
+          if (state.graphMode === "breakdown") {
+            const rH = Math.max(4, (b.baseRent / maxVal) * 195);
+            const eH = Math.max(4, (b.electricity.charge / maxVal) * 195);
+            const gH = Math.max(4, (b.pngGas.charge / maxVal) * 195);
+            const wH = Math.max(4, (b.water.charge / maxVal) * 195);
+            const sx = cx - 36;
+            bars = `
+              ${sel ? `<rect x="${cx - 48}" y="24" width="96" height="216" rx="12" fill="rgba(59,130,246,0.14)" stroke="rgba(96,165,250,0.45)" />` : ""}
+              <rect x="${sx}" y="${232 - rH}" width="16" height="${rH}" rx="4" fill="#3b82f6" />
+              <rect x="${sx + 19}" y="${232 - eH}" width="16" height="${eH}" rx="4" fill="#f59e0b" />
+              <rect x="${sx + 38}" y="${232 - gH}" width="16" height="${gH}" rx="4" fill="#f97316" />
+              <rect x="${sx + 57}" y="${232 - wH}" width="16" height="${wH}" rx="4" fill="#38bdf8" />
+            `;
+          } else if (state.graphMode === "utilities") {
+            const eH = Math.max(4, (b.electricity.charge / maxVal) * 195);
+            const gH = Math.max(4, (b.pngGas.charge / maxVal) * 195);
+            const wH = Math.max(4, (b.water.charge / maxVal) * 195);
+            const sx = cx - 33;
+            bars = `
+              ${sel ? `<rect x="${cx - 46}" y="24" width="92" height="216" rx="12" fill="rgba(245,158,11,0.12)" stroke="rgba(251,191,36,0.45)" />` : ""}
+              <rect x="${sx}" y="${232 - eH}" width="20" height="${eH}" rx="4" fill="#f59e0b" />
+              <rect x="${sx + 23}" y="${232 - gH}" width="20" height="${gH}" rx="4" fill="#f97316" />
+              <rect x="${sx + 46}" y="${232 - wH}" width="20" height="${wH}" rx="4" fill="#38bdf8" />
+            `;
+          } else {
+            const pH = Math.max(4, (b.totalAmountPaid / maxVal) * 195);
+            const dueAmt = Math.max(0, b.closingBalance);
+            const dH = dueAmt > 0 ? Math.max(6, (dueAmt / maxVal) * 195) : 0;
+            bars = `
+              ${sel ? `<rect x="${cx - 46}" y="24" width="92" height="216" rx="12" fill="rgba(16,185,129,0.12)" stroke="rgba(52,211,153,0.45)" />` : ""}
+              <rect x="${cx - 28}" y="${232 - pH}" width="25" height="${pH}" rx="5" fill="#10b981" />
+              <rect x="${cx + 3}" y="${232 - dH}" width="25" height="${dH}" rx="5" fill="#f43f5e" />
+            `;
+          }
+
+          parts.push(`
+            <g data-graph-bill="${esc(b.id)}" class="cursor-pointer">
+              ${bars}
+              <text x="${cx}" y="258" text-anchor="middle" fill="${sel ? "#ffffff" : "#cbd5e1"}" font-size="12" font-weight="${sel ? "700" : "500"}">${esc(shortM)}</text>
+            </g>
+          `);
+        });
+
+        $("flat-graph-svg").innerHTML = parts.join("");
+
+        $("graph-det-month").textContent = activeBill.billingMonth;
+        $("graph-det-rent").textContent = "₹" + formatINR(activeBill.baseRent);
+        $("graph-det-elec").textContent = "₹" + formatINR(activeBill.electricity.charge);
+        $("graph-det-gas").textContent = "₹" + formatINR(activeBill.pngGas.charge);
+        $("graph-det-water").textContent = "₹" + formatINR(activeBill.water.charge);
+        $("graph-det-paid-due").innerHTML = `₹${formatINR(activeBill.totalAmountPaid)} / <span class="text-rose-300">₹${formatINR(Math.max(0, activeBill.closingBalance))}</span>`;
+      }
+
+      /* ======================================================================
+         13. REAL-TIME UNIQUE ID CHECK & ADD RENTER MODAL LOGIC
+         ====================================================================== */
+      function updateUniqueIdUI(status, message) {
+        state.uniqueIdStatus = status;
+        const input = $("renter-unique-id");
+        const icCheck = $("unique-id-icon-checking");
+        const icTaken = $("unique-id-icon-taken");
+        const icAvail = $("unique-id-icon-available");
+        const fb = $("unique-id-feedback");
+        const fbIcon = $("unique-id-feedback-icon");
+        const fbText = $("unique-id-feedback-text");
+        const submitBtn = $("add-renter-submit-btn");
+
+        input.classList.remove("kh-unique-id-taken", "kh-unique-id-available", "border-red-500", "ring-1", "ring-red-500/40", "border-emerald-500", "ring-emerald-500/40", "border-white/20");
+        [icCheck, icTaken, icAvail].forEach((el) => { el.classList.add("hidden"); el.classList.remove("flex"); });
+
+        if (status === "checking") {
+          input.classList.add("border-white/20");
+          input.setAttribute("aria-invalid", "false");
+          icCheck.classList.remove("hidden"); icCheck.classList.add("flex");
+        } else if (status === "taken") {
+          input.classList.add("kh-unique-id-taken", "border-red-500", "ring-1", "ring-red-500/40");
+          input.setAttribute("aria-invalid", "true");
+          icTaken.classList.remove("hidden"); icTaken.classList.add("flex");
+        } else if (status === "available") {
+          input.classList.add("kh-unique-id-available", "border-emerald-500", "ring-1", "ring-emerald-500/40");
+          input.setAttribute("aria-invalid", "false");
+          icAvail.classList.remove("hidden"); icAvail.classList.add("flex");
+        } else {
+          input.classList.add("border-white/20");
+          input.setAttribute("aria-invalid", "false");
+        }
+
+        if (message) {
+          fb.classList.remove("hidden");
+          fb.classList.add("flex");
+          fb.className = "flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold ";
+          if (status === "taken") {
+            fb.className += "border-red-500/50 bg-red-500/15 text-red-300";
+            fbIcon.textContent = "❌";
+          } else if (status === "available") {
+            fb.className += "border-emerald-500/50 bg-emerald-500/15 text-emerald-300";
+            fbIcon.textContent = "✅";
+          } else if (status === "error") {
+            fb.className += "border-amber-500/50 bg-amber-500/15 text-amber-200";
+            fbIcon.textContent = "⚠️";
+          } else {
+            fb.className += "border-sky-500/35 bg-sky-500/10 text-sky-200";
+            fbIcon.textContent = "";
+          }
+          fbText.textContent = message;
+        } else {
+          fb.classList.add("hidden");
+          fb.classList.remove("flex");
+        }
+
+        const canSubmit =
+          !state.submittingRenter &&
+          state.workspace.flats.length > 0 &&
+          Boolean(normalizeUniqueId(input.value)) &&
+          status === "available";
+        submitBtn.disabled = !canSubmit;
+      }
+
+      function triggerRealTimeUniqueIdCheck() {
+        const input = $("renter-unique-id");
+        const cleaned = normalizeUniqueId(input.value);
+        if (input.value !== cleaned) input.value = cleaned;
+
+        if (uniqueIdTimer) clearTimeout(uniqueIdTimer);
+        if (!cleaned) {
+          uniqueIdRequestSeq++;
+          updateUniqueIdUI("idle", "");
+          return;
+        }
+        if (isUniqueIdTakenLocally(cleaned)) {
+          uniqueIdRequestSeq++;
+          updateUniqueIdUI("taken", UNIQUE_ID_TAKEN_MESSAGE);
+          return;
+        }
+
+        const seq = ++uniqueIdRequestSeq;
+        updateUniqueIdUI("checking", "Checking Unique ID in Google Sheets...");
+        uniqueIdTimer = setTimeout(async () => {
+          const res = await callAppsScript("check_unique_id", { uniqueId: cleaned });
+          if (seq !== uniqueIdRequestSeq) return;
+          if (!res.ok) {
+            updateUniqueIdUI("error", res.error || "Unable to verify Unique ID in Google Sheets.");
+            return;
+          }
+          const taken = Boolean(res.data && res.data.taken) || (res.data && res.data.available === false);
+          if (taken) {
+            updateUniqueIdUI("taken", UNIQUE_ID_TAKEN_MESSAGE);
+          } else {
+            updateUniqueIdUI("available", UNIQUE_ID_AVAILABLE_MESSAGE);
+          }
+        }, 220);
+      }
+
+      /* ======================================================================
+         14. HEADER ACTION MODALS (MESSAGES, EXPENSES, NOTIFICATIONS, PROPERTY, FLAT, RENTER, PROFILE)
+         ====================================================================== */
+      function renderMessagesModal() {
+        const flatSel = $("messages-flat-select");
+        flatSel.innerHTML = state.workspace.flats
+          .map((f) => `<option value="${esc(f.id)}">${esc(f.flatName)} — ${esc(f.renterName || "Vacant")}</option>`)
+          .join("");
+
+        const list = $("messages-list");
+        const msgs = state.workspace.messages || [];
+        if (msgs.length === 0) {
+          list.innerHTML = `<p class="text-center text-xs text-slate-400 py-8">No renter messages yet.</p>`;
+          return;
+        }
+        list.innerHTML = msgs
+          .map(
+            (m) => `
+              <div class="rounded-2xl border p-3.5 text-xs space-y-1 ${
+                m.sender === "admin" ? "border-sky-400/35 bg-sky-500/15 ml-8" : "border-white/15 bg-white/5 mr-8"
+              }">
+                <div class="flex items-center justify-between text-[11px] text-slate-300">
+                  <span class="font-bold text-white">${m.sender === "admin" ? "You (Admin)" : esc(m.renterName)} · ${esc(m.flatLabel)}</span>
+                  <span>${esc(m.timestamp)}</span>
+                </div>
+                <p class="text-slate-100 leading-relaxed">${esc(m.text)}</p>
+              </div>
+            `
+          )
+          .join("");
+      }
+
+      function renderExpensesModal() {
+        $("exp-prop-select").innerHTML = state.workspace.properties
+          .map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`)
+          .join("");
+        $("exp-date-input").value = todayISO();
+
+        const list = $("expenses-list");
+        const exps = state.workspace.expenses || [];
+        if (exps.length === 0) {
+          list.innerHTML = `<p class="p-6 text-center text-xs text-slate-400">No expenses logged yet.</p>`;
+          return;
+        }
+        list.innerHTML = exps
+          .map(
+            (exp) => `
+              <div class="flex items-center justify-between gap-3 px-4 py-3 text-xs">
+                <div>
+                  <div class="font-bold text-white">${esc(exp.title)}</div>
+                  <div class="text-slate-400">${esc(exp.propertyName)} · ${esc(exp.category)} · ${esc(exp.date)} (${esc(exp.mode)})</div>
+                </div>
+                <div class="flex items-center gap-3">
+                  <span class="font-mono font-bold text-rose-300">-₹${formatINR(exp.amount)}</span>
+                  <button type="button" data-del-expense="${esc(exp.id)}" class="p-1.5 rounded-lg text-rose-300 hover:bg-rose-500/20 cursor-pointer">
+                    <i data-lucide="trash-2" class="h-3.5 w-3.5"></i>
+                  </button>
+                </div>
+              </div>
+            `
+          )
+          .join("");
+        refreshIcons();
+      }
+
+      function renderNotificationsModal() {
+        const list = $("notifications-list");
+        if (state.notifications.length === 0) {
+          list.innerHTML = `<p class="text-center text-xs text-slate-400 py-8">All flats are settled! No pending alerts.</p>`;
+          return;
+        }
+        list.innerHTML = state.notifications
+          .map(
+            (n) => `
+              <div class="rounded-2xl border p-3.5 text-xs space-y-1 ${
+                n.read ? "border-white/10 bg-white/5 text-slate-300" : "border-amber-400/35 bg-amber-500/10 text-white"
+              }">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="font-bold">${esc(n.title)}</span>
+                  <span class="text-[10px] text-slate-400">${esc(n.timeLabel)}</span>
+                </div>
+                <p class="text-slate-300">${esc(n.detail)}</p>
+              </div>
+            `
+          )
+          .join("");
+      }
+
+      function openAddFlatModal() {
+        closePlusMenu();
+        $("add-flat-prop-select").innerHTML = state.workspace.properties
+          .map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`)
+          .join("");
+        if (state.selectedPropertyId) $("add-flat-prop-select").value = state.selectedPropertyId;
+        $("add-flat-name").value = "";
+        openModal("modal-add-flat");
+      }
+
+      function openAddRenterModal() {
+        closePlusMenu();
+        $("add-renter-flat-select").innerHTML = state.workspace.flats
+          .map((f) => {
+            const p = state.workspace.properties.find((pr) => pr.id === f.propertyId);
+            return `<option value="${esc(f.id)}">${p ? esc(p.name) + " — " : ""}${esc(f.flatName)} (${f.renterName ? "Current: " + esc(f.renterName) : "Vacant"})</option>`;
+          })
+          .join("");
+        $("add-renter-name").value = "";
+        $("add-renter-mobile").value = "";
+        $("add-renter-aadhaar").value = "";
+        $("add-renter-address").value = "";
+        $("add-renter-join-date").value = todayISO();
+        $("renter-unique-id").value = "";
+        state.submittingRenter = false;
+        updateUniqueIdUI("idle", "");
+        openModal("modal-add-renter");
+      }
+
+      function openEditPropertyModal() {
+        closePlusMenu();
+        $("edit-property-error").classList.add("hidden");
+        const sel = $("edit-prop-select");
+        sel.innerHTML = state.workspace.properties
+          .map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`)
+          .join("");
+        if (state.selectedPropertyId) sel.value = state.selectedPropertyId;
+        fillEditPropertyFields(sel.value);
+        openModal("modal-edit-property");
+      }
+
+      function fillEditPropertyFields(propId) {
+        const p = state.workspace.properties.find((pr) => pr.id === propId);
+        if (!p) return;
+        $("edit-prop-name").value = p.name || "";
+        $("edit-prop-address").value = p.address || "";
+        $("edit-prop-upi").value = p.upiId || "";
+        $("edit-prop-upi-name").value = p.upiDisplayName || "";
+        $("edit-prop-phone").value = p.ownerPhone || "";
+      }
+
+      function renderAdminProfileModal() {
+        if (!state.session) return;
+        const details = state.users.find((u) => u.id === state.session.userDocId || u.username === state.session.username) || {};
+        const name = state.session.name || details.name || "Administrator";
+        const username = state.session.username || details.username || "admin";
+        const initials = getInitials(name, username);
+        const role = state.session.role ? state.session.role.charAt(0).toUpperCase() + state.session.role.slice(1) : "Admin";
+
+        $("admin-prof-initials").textContent = initials;
+        $("admin-prof-userid").textContent = state.session.userId || details.userId || "ADM-001";
+        $("admin-prof-name").textContent = name;
+        $("admin-prof-username").textContent = "@" + username;
+        $("admin-prof-role").textContent = role;
+        $("admin-prof-email").textContent = details.email || "Not set";
+        $("admin-prof-mobile").textContent = details.mobile || "Not set";
+        $("admin-prof-scope").textContent = details.assignedProperty || "All Properties";
+        const pc = state.workspace.properties.length;
+        const fc = state.workspace.flats.length;
+        $("admin-prof-portfolio").textContent = `${pc} ${pc === 1 ? "Property" : "Properties"} · ${fc} ${fc === 1 ? "Flat" : "Flats"}`;
+        $("admin-prof-footer-user").textContent = "@" + username;
+        applyTheme(state.themePref);
+      }
+
+      function closeAllProfilePanels() {
+        document.querySelectorAll(".profile-inline-panel").forEach((p) => p.classList.add("hidden"));
+        document.querySelectorAll("[data-profile-panel-btn]").forEach((b) => {
+          b.classList.remove("kh-profile-action-active", "border-[#007BFF]", "bg-[#007BFF]/15", "text-sky-200");
+        });
+      }
+
+      /* ======================================================================
+         15. 6-TAB SETTINGS MODAL RENDERERS
+         ====================================================================== */
+      function switchSettingsTab(tabKey) {
+        document.querySelectorAll(".settings-tab-btn").forEach((btn) => {
+          const active = btn.getAttribute("data-settings-tab") === tabKey;
+          btn.className = active
+            ? "settings-tab-btn shrink-0 inline-flex items-center gap-1.5 rounded-xl bg-[#007BFF] px-3.5 py-2 text-xs font-bold text-white shadow-md shadow-blue-600/30 transition cursor-pointer"
+            : "settings-tab-btn shrink-0 inline-flex items-center gap-1.5 rounded-xl bg-white/5 text-slate-300 hover:bg-white/15 hover:text-white px-3.5 py-2 text-xs font-bold transition cursor-pointer";
+        });
+        document.querySelectorAll(".settings-panel").forEach((panel) => {
+          panel.classList.toggle("hidden", panel.id !== "settings-panel-" + tabKey);
+        });
+        if (tabKey === "registerUser") renderSettingsRegisterUsers();
+        if (tabKey === "backgroundPhoto") renderSettingsBackgroundTab();
+        if (tabKey === "lastLogin") renderSettingsLogsTab();
+        if (tabKey === "editEverything") renderSettingsEditBillsTab();
+        if (tabKey === "deleteCenter") renderSettingsDeleteCenterTab();
+        refreshIcons();
+      }
+
+      function renderSettingsRegisterUsers() {
+        const users = state.users || [];
+        $("role-cnt-admin").textContent = String(users.filter((u) => !u.isBlocked && u.role === "admin").length);
+        $("role-cnt-renter").textContent = String(users.filter((u) => !u.isBlocked && u.role === "renter").length);
+        $("role-cnt-viewer").textContent = String(users.filter((u) => !u.isBlocked && u.role === "viewer").length);
+        $("role-cnt-manager").textContent = String(users.filter((u) => !u.isBlocked && u.role === "manager").length);
+        $("role-cnt-blocked").textContent = String(users.filter((u) => u.isBlocked).length);
+
+        document.querySelectorAll(".reg-role-btn").forEach((btn) => {
+          const active = btn.getAttribute("data-role-filter") === state.settingsRoleFilter;
+          btn.className = active
+            ? "reg-role-btn rounded-xl border border-[#007BFF] bg-[#007BFF] text-white px-3.5 py-1.5 text-xs font-bold transition cursor-pointer"
+            : "reg-role-btn rounded-xl border border-white/15 bg-white/5 text-slate-300 hover:bg-white/15 px-3.5 py-1.5 text-xs font-bold transition cursor-pointer";
+        });
+
+        const q = ($("reg-user-search").value || "").trim().toLowerCase();
+        const filtered = users.filter((u) => {
+          const roleMatch = state.settingsRoleFilter === "blocked" ? u.isBlocked : !u.isBlocked && u.role === state.settingsRoleFilter;
+          if (!roleMatch) return false;
+          if (!q) return true;
+          return (
+            u.name.toLowerCase().includes(q) ||
+            u.username.toLowerCase().includes(q) ||
+            u.userId.toLowerCase().includes(q) ||
+            u.aadhaar.toLowerCase().includes(q) ||
+            u.mobile.toLowerCase().includes(q) ||
+            u.assignedFlat.toLowerCase().includes(q)
+          );
+        });
+
+        const grid = $("reg-users-grid");
+        if (filtered.length === 0) {
+          grid.innerHTML = `<p class="col-span-full text-center text-sm text-slate-400 py-8">No registered users found in this filter.</p>`;
+          return;
+        }
+        grid.innerHTML = filtered
+          .map((u) => {
+            const badge = u.isBlocked ? "BLOCKED" : u.role === "renter" ? "RENTER (AADHAAR-ISOLATED)" : u.role.toUpperCase();
+            return `
+              <div class="rounded-2xl border border-white/15 bg-slate-950/75 p-4 space-y-3">
+                <div class="flex items-start justify-between gap-2">
+                  <div>
+                    <div class="text-sm font-extrabold text-white">${esc(u.name)}</div>
+                    <div class="text-xs font-mono text-sky-300">@${esc(u.username)} ${u.email ? "· " + esc(u.email) : ""}</div>
+                  </div>
+                  <span class="rounded-lg px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                    u.isBlocked
+                      ? "bg-rose-500/25 text-rose-200 border border-rose-400/40"
+                      : u.role === "admin"
+                        ? "bg-blue-500/25 text-blue-200 border border-blue-400/40"
+                        : "bg-amber-500/25 text-amber-200 border border-amber-400/40"
+                  }">${esc(badge)}</span>
+                </div>
+                <div class="rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-[11px] text-slate-300">
+                  <span class="font-bold text-slate-200">Assigned Scope:</span> ${esc(u.assignedProperty || "General")} - ${esc(u.assignedFlat || "Unit")} - ${esc(u.aadhaar || "No Aadhaar")} - ${esc(u.renterId || u.userId)}
+                </div>
+                <div class="flex flex-wrap items-center gap-2 pt-1">
+                  <button type="button" data-user-edit="${esc(u.id)}" class="inline-flex items-center gap-1 rounded-lg border border-white/20 bg-white/10 hover:bg-white/20 px-3 py-1.5 text-xs font-semibold text-white cursor-pointer">
+                    <i data-lucide="pencil" class="h-3.5 w-3.5"></i><span>Edit ID</span>
+                  </button>
+                  <button type="button" data-user-block="${esc(u.id)}" class="inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-semibold cursor-pointer ${
+                    u.isBlocked ? "border-emerald-400/40 bg-emerald-500/20 text-emerald-200" : "border-amber-400/40 bg-amber-500/20 text-amber-200"
+                  }">
+                    <i data-lucide="ban" class="h-3.5 w-3.5"></i><span>${u.isBlocked ? "Unblock" : "Block"}</span>
+                  </button>
+                  <button type="button" data-user-delete="${esc(u.id)}" class="inline-flex items-center gap-1 rounded-lg border border-rose-400/40 bg-rose-500/20 hover:bg-rose-500/30 px-3 py-1.5 text-xs font-semibold text-rose-200 cursor-pointer">
+                    <i data-lucide="trash-2" class="h-3.5 w-3.5"></i><span>Delete</span>
+                  </button>
+                </div>
+              </div>
+            `;
+          })
+          .join("");
+        refreshIcons();
+      }
+
+      function renderSettingsBackgroundTab() {
+        state.draftBgUrl = state.background.imageUrl || DEFAULT_LUXURY_BG_URL;
+        state.draftBgName = state.background.fileName || "luxury_modern_house_hd.jpg";
+        $("settings-bg-preview").src = state.draftBgUrl;
+        $("settings-bg-filename").textContent = state.draftBgName;
+      }
+
+      function renderSettingsLogsTab() {
+        const logs = state.loginLogs || [];
+        $("settings-logs-count").textContent = `${logs.length} entries`;
+        const list = $("settings-logs-list");
+        if (logs.length === 0) {
+          list.innerHTML = `<p class="p-6 text-center text-xs text-slate-400">No login history recorded yet.</p>`;
+          return;
+        }
+        list.innerHTML = logs
+          .map(
+            (log) => `
+              <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs">
+                <div>
+                  <div class="font-bold text-white">${esc(log.name)} <span class="font-mono text-sky-300">@${esc(log.username)}</span> <span class="text-slate-400">(${esc(log.role.toUpperCase())})</span></div>
+                  <div class="text-slate-400 mt-0.5">${esc(log.deviceInfo)}</div>
+                </div>
+                <div class="text-right font-mono">
+                  <span class="inline-block rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${
+                    log.status === "blocked" ? "bg-rose-500/25 text-rose-200" : "bg-emerald-500/25 text-emerald-200"
+                  }">${log.status === "blocked" ? "Blocked Gate" : "Verified"}</span>
+                  <div class="text-slate-300 mt-1">${esc(new Date(log.timestampMs).toLocaleString("en-IN"))}</div>
+                </div>
+              </div>
+            `
+          )
+          .join("");
+      }
+
+      function renderSettingsEditBillsTab() {
+        const q = ($("settings-bill-search").value || "").trim().toLowerCase();
+        const bills = (state.workspace.bills || []).filter((b) => {
+          if (!q) return true;
+          return (
+            String(b.renterName || "").toLowerCase().includes(q) ||
+            String(b.flatName || "").toLowerCase().includes(q) ||
+            String(b.propertyName || "").toLowerCase().includes(q) ||
+            String(b.billingMonth || "").toLowerCase().includes(q)
+          );
+        });
+        $("settings-bills-badge").textContent = `Apps Script · ${bills.length} Bills`;
+        const list = $("settings-bills-list");
+        if (bills.length === 0) {
+          list.innerHTML = `<p class="p-6 text-center text-sm text-slate-400">No billing records matched your search.</p>`;
+          return;
+        }
+        list.innerHTML = bills
+          .map(
+            (b) => `
+              <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs">
+                <div>
+                  <div class="font-bold text-white">${esc(b.propertyName)} · ${esc(b.flatName)} — ${esc(b.billingMonth)}</div>
+                  <div class="font-mono text-slate-300 mt-0.5">Tenant: ${esc(b.renterName)} · Total: ₹${formatINR(b.grandTotalBilled)} · Paid: ₹${formatINR(b.totalAmountPaid)}</div>
+                </div>
+                <div class="flex items-center gap-2">
+                  <button type="button" data-settings-edit-bill="${esc(b.id)}" class="inline-flex items-center gap-1 rounded-lg bg-[#007BFF] hover:bg-blue-500 px-3 py-1.5 text-xs font-bold text-white cursor-pointer">
+                    <i data-lucide="pencil" class="h-3.5 w-3.5"></i><span>Edit</span>
+                  </button>
+                  <button type="button" data-settings-del-bill="${esc(b.id)}" class="inline-flex items-center gap-1 rounded-lg border border-rose-400/40 bg-rose-500/20 hover:bg-rose-500/35 px-3 py-1.5 text-xs font-bold text-rose-200 cursor-pointer">
+                    <i data-lucide="trash-2" class="h-3.5 w-3.5"></i><span>Delete</span>
+                  </button>
+                </div>
+              </div>
+            `
+          )
+          .join("");
+        refreshIcons();
+      }
+
+      function renderSettingsDeleteCenterTab() {
+        const pSel = $("del-prop-select");
+        pSel.innerHTML =
+          `<option value="">Select Property to Delete...</option>` +
+          state.workspace.properties
+            .map((p) => {
+              const cnt = state.workspace.flats.filter((f) => f.propertyId === p.id).length;
+              return `<option value="${esc(p.id)}">${esc(p.name)} (${cnt} Flats)</option>`;
+            })
+            .join("");
+        $("del-prop-trigger-btn").disabled = true;
+        $("del-prop-trigger-btn").classList.remove("hidden");
+        $("del-prop-confirm-wrap").classList.add("hidden");
+
+        const fSel = $("del-flat-select");
+        fSel.innerHTML =
+          `<option value="">Select Flat to Delete...</option>` +
+          state.workspace.flats
+            .map((f) => {
+              const p = state.workspace.properties.find((pr) => pr.id === f.propertyId);
+              return `<option value="${esc(f.id)}">${p ? esc(p.name) + " — " : ""}${esc(f.flatName)} (${esc(f.renterName || "Vacant")})</option>`;
+            })
+            .join("");
+        $("del-flat-trigger-btn").disabled = true;
+        $("del-flat-trigger-btn").classList.remove("hidden");
+        $("del-flat-confirm-wrap").classList.add("hidden");
+
+        $("del-reset-sheet-trigger-btn").classList.remove("hidden");
+        $("del-reset-sheet-confirm-wrap").classList.add("hidden");
+      }
+
+      /* ======================================================================
+         16. AUTHENTICATION (LOGIN, LOGOUT, SESSION RESTORE)
+         ====================================================================== */
+      async function enterAuthenticatedShell(session) {
+        state.session = session;
+        saveLocal(STORAGE_KEYS.SESSION, session);
+        $("login-screen").classList.add("hidden");
+        $("app-shell").classList.remove("hidden");
+
+        const savedTheme = await fetchUserTheme(session.userDocId, session.username);
+        state.themePref = savedTheme;
+        applyTheme(savedTheme);
+
+        state.background = await fetchFirebaseBackground();
+        applyBackground(state.background.imageUrl);
+
+        state.users = await fetchFirebaseUsers();
+        state.loginLogs = await fetchFirebaseLoginLogs();
+        subscribeFirebaseAdmins();
+        subscribeActiveSession(session.userDocId, session.username, session.sessionId);
+
+        await loadWorkspaceFromAppsScript();
+        renderDashboard();
+        renderAdminProfileModal();
+        refreshIcons();
+      }
+
+      async function performLogout(skipRemoteClear) {
+        const s = state.session;
+        if (unsubActiveSession) { try { unsubActiveSession(); } catch {} unsubActiveSession = null; }
+        if (unsubAdmins) { try { unsubAdmins(); } catch {} unsubAdmins = null; }
+        if (s && !skipRemoteClear) {
+          await clearActiveSession(s.userDocId, s.username, s.sessionId);
+        }
+        state.session = null;
+        localStorage.removeItem(STORAGE_KEYS.SESSION);
+        document.querySelectorAll(".kh-modal").forEach((m) => { m.classList.add("hidden"); m.classList.remove("flex"); });
+        $("modal-session-conflict").classList.add("hidden");
+        $("modal-session-conflict").classList.remove("flex");
+        $("app-shell").classList.add("hidden");
+        $("login-screen").classList.remove("hidden");
+        $("kh-password").value = "";
+        refreshIcons();
+      }
+
+      /* ======================================================================
+         17. EVENT LISTENERS & WIRING
+         ====================================================================== */
+      function bindAllEvents() {
+        // --- Login Show/Hide Password ---
+        $("kh-toggle-password").addEventListener("click", () => {
+          const inp = $("kh-password");
+          const isPass = inp.type === "password";
+          inp.type = isPass ? "text" : "password";
+          $("kh-eye-icon").setAttribute("data-lucide", isPass ? "eye-off" : "eye");
+          refreshIcons();
+        });
+
+        // --- Login Form Submit (Admin-Only Gate) ---
+        $("login-form").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const username = ($("kh-username").value || "").trim().toLowerCase();
+          const password = $("kh-password").value || "";
+          const errBox = $("login-error");
+          const errTxt = $("login-error-text");
+          const showErr = (m) => { errTxt.textContent = m; errBox.classList.remove("hidden"); errBox.classList.add("flex"); };
+
+          errBox.classList.add("hidden");
+          if (!username || !password) return showErr("Please enter both username and password.");
+
+          $("login-submit-btn").disabled = true;
+          $("login-submit-label").textContent = "Verifying Admin Account...";
+          try {
+            const matched = await lookupFirebaseUserByUsername(username);
+            if (!matched || matched.password !== password) {
+              return showErr("Invalid Admin username or password.");
+            }
+            if (matched.isBlocked) {
+              await appendFirebaseLoginLog({
+                userId: matched.userId,
+                name: matched.name,
+                username: matched.username,
+                role: matched.role,
+                timestampMs: Date.now(),
+                deviceInfo: navigator.userAgent.slice(0, 100),
+                status: "blocked",
+              });
+              return showErr("This account has been blocked by the administrator.");
+            }
+            if (matched.role !== "admin") {
+              await appendFirebaseLoginLog({
+                userId: matched.userId,
+                name: matched.name,
+                username: matched.username,
+                role: matched.role,
+                timestampMs: Date.now(),
+                deviceInfo: navigator.userAgent.slice(0, 100),
+                status: "blocked",
+              });
+              return showErr("Access Denied: Only Administrator accounts can access Site 2.");
+            }
+
+            const sessionId = generateSessionId();
+            const deviceId = getOrCreateDeviceId();
+            await registerActiveSession(matched.id, matched.username, sessionId, deviceId);
+            await appendFirebaseLoginLog({
+              userId: matched.userId,
+              name: matched.name,
+              username: matched.username,
+              role: "admin",
+              timestampMs: Date.now(),
+              deviceInfo: navigator.userAgent.slice(0, 100),
+              status: "success",
+            });
+
+            await enterAuthenticatedShell({
+              userDocId: matched.id,
+              userId: matched.userId,
+              name: matched.name,
+              username: matched.username,
+              role: matched.role,
+              sessionId,
+              deviceId,
+            });
+          } finally {
+            $("login-submit-btn").disabled = false;
+            $("login-submit-label").textContent = "Sign In to Admin Panel";
+          }
+        });
+
+        // --- Header Navigation & Global Search ---
+        $("brand-home-btn").addEventListener("click", showDashboardView);
+        $("back-to-flats-btn").addEventListener("click", showDashboardView);
+        $("empty-add-property-btn").addEventListener("click", () => openModal("modal-add-property"));
+
+        $("header-search-btn").addEventListener("click", () => {
+          $("header-search-btn").classList.add("hidden");
+          $("header-search-wrap").classList.remove("hidden");
+          $("header-search-wrap").classList.add("flex");
+          $("global-search-input").focus();
+        });
+        $("header-search-close").addEventListener("click", () => {
+          state.globalSearch = "";
+          $("global-search-input").value = "";
+          $("header-search-wrap").classList.add("hidden");
+          $("header-search-wrap").classList.remove("flex");
+          $("header-search-btn").classList.remove("hidden");
+          renderDashboard();
+        });
+        $("global-search-input").addEventListener("input", (e) => {
+          state.globalSearch = e.target.value;
+          if (state.activeFlatId) showDashboardView();
+          else renderDashboard();
+        });
+
+        // --- Header Buttons & Quick Add (+) Popover ---
+        $("header-btn-messages").addEventListener("click", () => { closePlusMenu(); renderMessagesModal(); openModal("modal-messages"); });
+        $("header-btn-expenses").addEventListener("click", () => { closePlusMenu(); renderExpensesModal(); openModal("modal-expenses"); });
+        $("header-btn-notifications").addEventListener("click", () => { closePlusMenu(); renderNotificationsModal(); openModal("modal-notifications"); });
+        $("header-btn-settings").addEventListener("click", () => { closePlusMenu(); switchSettingsTab("createUser"); openModal("modal-settings"); });
+        $("header-btn-profile").addEventListener("click", () => { closePlusMenu(); closeAllProfilePanels(); renderAdminProfileModal(); openModal("modal-profile"); });
+
+        $("header-btn-plus").addEventListener("click", (e) => {
+          e.stopPropagation();
+          const pop = $("plus-menu-popover");
+          const opening = pop.classList.contains("hidden");
+          pop.classList.toggle("hidden", !opening);
+          $("header-btn-plus").setAttribute("aria-expanded", String(opening));
+        });
+        document.addEventListener("click", (e) => {
+          if (!e.target.closest("#plus-menu-popover") && !e.target.closest("#header-btn-plus")) closePlusMenu();
+        });
+
+        $("plus-opt-add-property").addEventListener("click", () => { closePlusMenu(); $("add-property-error").classList.add("hidden"); openModal("modal-add-property"); });
+        $("plus-opt-add-flat").addEventListener("click", openAddFlatModal);
+        $("plus-opt-add-renter").addEventListener("click", openAddRenterModal);
+        $("plus-opt-edit-property").addEventListener("click", openEditPropertyModal);
+
+        // --- Close Modal Buttons ---
+        document.querySelectorAll("[data-close-modal]").forEach((btn) => {
+          btn.addEventListener("click", () => closeModal(btn.getAttribute("data-close-modal")));
+        });
+
+        // --- Dashboard Delegated Clicks (Select Property / Open Flat) ---
+        $("property-scroll-bar").addEventListener("click", (e) => {
+          const btn = e.target.closest("[data-select-prop]");
+          if (!btn) return;
+          state.selectedPropertyId = btn.getAttribute("data-select-prop");
+          renderDashboard();
+        });
+        $("flat-grid").addEventListener("click", (e) => {
+          const card = e.target.closest("[data-open-flat]");
+          if (!card) return;
+          openFlatView(card.getAttribute("data-open-flat"), "calculation");
+        });
+
+        // --- Inside Flat 5 Horizontal Tabs ---
+        document.querySelectorAll(".flat-tab-btn").forEach((btn) => {
+          btn.addEventListener("click", () => switchFlatTab(btn.getAttribute("data-flat-tab")));
+        });
+
+        // --- Calculation Tab Live Inputs & Locks ---
+        const calcInputs = [
+          "calc-base-rent", "calc-elec-prev", "calc-elec-curr", "calc-elec-rate", "calc-elec-add",
+          "calc-png-prev", "calc-png-curr", "calc-png-rate", "calc-png-add",
+          "calc-water-prev", "calc-water-curr", "calc-water-rate", "calc-water-add",
+          "calc-custom-type", "calc-custom-amount", "calc-late-fee",
+          "calc-carry-type", "calc-carry-amount", "calc-total-paid",
+        ];
+        calcInputs.forEach((id) => {
+          const el = $(id);
+          if (el) el.addEventListener("input", recalcBillTotals);
+          if (el && el.tagName === "SELECT") el.addEventListener("change", recalcBillTotals);
+        });
+
+        $("calc-toggle-rent-lock").addEventListener("click", () => {
+          const inp = $("calc-base-rent");
+          inp.readOnly = !inp.readOnly;
+          $("calc-rent-lock-label").textContent = inp.readOnly ? "Edit" : "Lock";
+          inp.classList.toggle("border-amber-400/60", !inp.readOnly);
+          inp.classList.toggle("bg-slate-900", !inp.readOnly);
+        });
+
+        [
+          ["calc-elec-prev-toggle", "calc-elec-prev"],
+          ["calc-png-prev-toggle", "calc-png-prev"],
+          ["calc-water-prev-toggle", "calc-water-prev"],
+        ].forEach(([btnId, inpId]) => {
+          $(btnId).addEventListener("click", () => {
+            const inp = $(inpId);
+            inp.readOnly = !inp.readOnly;
+            inp.classList.toggle("border-amber-400/60", !inp.readOnly);
+            inp.classList.toggle("bg-slate-900", !inp.readOnly);
+          });
+        });
+
+        $("calc-cancel-edit-btn").addEventListener("click", () => {
+          state.editingBill = null;
+          hydrateCalculationTab();
+        });
+
+        $("calc-auto-late-fee-btn").addEventListener("click", () => {
+          const res = calculateAutoLateFee($("calc-billing-date").value, 5, 100, $("calc-base-rent").value);
+          $("calc-late-fee").value = res.fee;
+          recalcBillTotals();
+          showToast(res.daysLate === 0 ? "No late fee due — billing date is on or before the 5th." : `Auto Late Fee applied: ${res.daysLate} days × ₹100 = ₹${formatINR(res.fee)}.`);
+        });
+
+        // Sub-meter Photo Uploads (Electricity, PNG, Water)
+        [
+          ["electricity", "calc-elec-photo-input", "calc-elec-photo-label", "calc-elec-photo-preview", "Electricity Meter"],
+          ["png", "calc-png-photo-input", "calc-png-photo-label", "calc-png-photo-preview", "PNG Gas Meter"],
+          ["water", "calc-water-photo-input", "calc-water-photo-label", "calc-water-photo-preview", "Water Meter"],
+        ].forEach(([key, inpId, lblId, prevId, label]) => {
+          $(inpId).addEventListener("change", async (e) => {
+            const file = e.target.files && e.target.files[0];
+            const flat = getActiveFlat();
+            if (!file || !flat) return;
+            $(lblId).textContent = "Uploading...";
+            try {
+              const res = await uploadImageToDrive(file, "meter_" + key, flat.id, `${flat.flatName}_${key}_meter`);
+              state.calcPhotos[key] = res.url;
+              renderCalcMeterPhotoPreviews();
+              showToast(res.synced ? `${label} photo uploaded to Google Drive.` : `${label} photo attached locally.`);
+            } finally {
+              $(lblId).textContent = "Sub-Meter Photo/Proof";
+              e.target.value = "";
+            }
+          });
+          $(prevId).addEventListener("click", () => openZoomPhoto(label + " Proof", state.calcPhotos[key]));
+        });
+
+        // Split Installments Modal
+        $("calc-open-split-btn").addEventListener("click", () => {
+          $("inst-date").value = todayISO();
+          renderSplitInstallmentsModal();
+          openModal("modal-split-installments");
+        });
+        $("inst-add-btn").addEventListener("click", () => {
+          const amt = parseFloat($("inst-amount").value);
+          if (!amt || amt <= 0) return;
+          state.calcInstallments.push({
+            id: "inst_" + Date.now(),
+            date: $("inst-date").value || todayISO(),
+            amount: amt,
+            mode: $("inst-mode").value,
+            note: ($("inst-note").value || "").trim() || `Installment #${state.calcInstallments.length + 1}`,
+          });
+          const sum = state.calcInstallments.reduce((s, i) => s + i.amount, 0);
+          $("calc-total-paid").value = sum;
+          $("calc-payment-mode").value = state.calcInstallments.length > 1 ? "Split" : $("inst-mode").value;
+          $("inst-amount").value = "";
+          $("inst-note").value = "";
+          renderSplitInstallmentsModal();
+          recalcBillTotals();
+        });
+        $("inst-list").addEventListener("click", (e) => {
+          const btn = e.target.closest("[data-remove-inst]");
+          if (!btn) return;
+          const id = btn.getAttribute("data-remove-inst");
+          state.calcInstallments = state.calcInstallments.filter((i) => i.id !== id);
+          $("calc-total-paid").value = state.calcInstallments.reduce((s, i) => s + i.amount, 0);
+          renderSplitInstallmentsModal();
+          recalcBillTotals();
+        });
+
+        // Save & Generate Bill Form Submit
+        $("calc-bill-form").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const flat = getActiveFlat();
+          const prop = getActiveFlatProperty(flat);
+          if (!flat || !prop) return;
+          const t = computeBillTotalsFromForm();
+          const monthKey = $("calc-billing-month").value;
+          const monthObj = MONTH_OPTIONS.find((m) => m.key === monthKey);
+          const monthLabel = monthObj ? monthObj.label : monthKey;
+
+          const bill = {
+            id: state.editingBill ? state.editingBill.id : `bill_${flat.id}_${monthKey}_${Date.now()}`,
+            propertyId: prop.id,
+            propertyName: prop.name,
+            flatId: flat.id,
+            flatName: flat.flatName,
+            renterId: flat.uniqueId || flat.renterId || `RNT-${flat.flatName}`,
+            renterName: flat.renterName || "Tenant",
+            aadhaarNumber: flat.aadhaarNumber || "",
+            billingMonth: monthLabel,
+            billingMonthKey: monthKey,
+            billingDate: $("calc-billing-date").value || todayISO(),
+            baseRent: t.baseRent,
+            electricity: { ...t.electricity, photoUrl: state.calcPhotos.electricity },
+            pngGas: { ...t.pngGas, photoUrl: state.calcPhotos.png },
+            water: { ...t.water, photoUrl: state.calcPhotos.water },
+            customChargeName: ($("calc-custom-name").value || "").trim(),
+            customChargeType: t.customType,
+            customChargeAmount: t.customAmt,
+            lateFeeAmount: t.lateFee,
+            netAdditional: t.netAdditional,
+            carryForwardType: t.carryType,
+            carryForwardAmount: t.carryAmount,
+            grandTotalBilled: t.grandTotalBilled,
+            totalAmountPaid: t.totalPaid,
+            paymentDate: $("calc-payment-date").value || todayISO(),
+            paymentMode: $("calc-payment-mode").value,
+            installments: [...state.calcInstallments],
+            closingBalance: t.closingBalance,
+            status: t.status,
+            notes: ($("calc-notes").value || "").trim(),
+            upiId: prop.upiId || "",
+            upiDisplayName: prop.upiDisplayName || prop.name,
+            ownerPhone: prop.ownerPhone || "",
+            createdAtMs: state.editingBill ? state.editingBill.createdAtMs : Date.now(),
+          };
+
+          const updatedReadings = {
+            elec: Math.max(t.electricity.prevReading, t.electricity.currentReading),
+            png: Math.max(t.pngGas.prevReading, t.pngGas.currentReading),
+            water: Math.max(t.water.prevReading, t.water.currentReading),
+            month: monthLabel,
+          };
+
+          const existsIdx = state.workspace.bills.findIndex((b) => b.id === bill.id);
+          if (existsIdx >= 0) state.workspace.bills[existsIdx] = bill;
+          else state.workspace.bills.unshift(bill);
+
+          state.workspace.flats = state.workspace.flats.map((f) =>
+            f.id === flat.id
+              ? {
+                  ...f,
+                  lastElectricityReading: updatedReadings.elec,
+                  lastPngReading: updatedReadings.png,
+                  lastWaterReading: updatedReadings.water,
+                  lastReadingMonth: updatedReadings.month,
+                }
+              : f
+          );
+          state.editingBill = null;
+          persistWorkspaceLocal();
+          rebuildNotifications();
+          renderInsideFlatHeader();
+          hydrateCalculationTab();
+          openReceiptModal(bill);
+          showToast(`Bill saved for ${flat.flatName} (${monthLabel}) & synced to Google Sheets.`);
+
+          const res = await callAppsScript("save_bill", {
+            bill,
+            updatedReadings,
+            syncSnapshot: buildSyncSnapshot(),
+          });
+          if (!res.ok) showToast(res.error || "Bill saved locally; check Apps Script sync.", true);
+        });
+
+        // --- History Row Click -> Open Receipt ---
+        $("history-table-body").addEventListener("click", (e) => {
+          const row = e.target.closest("[data-open-receipt]");
+          if (!row) return;
+          const bill = state.workspace.bills.find((b) => b.id === row.getAttribute("data-open-receipt"));
+          if (bill) openReceiptModal(bill);
+        });
+
+        // --- Receipt Print & WhatsApp Share ---
+        $("rec-print-btn").addEventListener("click", () => window.print());
+        $("rec-whatsapp-btn").addEventListener("click", () => {
+          const b = state.activeReceiptBill;
+          if (!b) return;
+          const bal = Number(b.closingBalance || 0);
+          const msg = `KirayaHub Rent Summary\nProperty: ${b.propertyName} — ${b.flatName}\nTenant: ${b.renterName}\nMonth: ${b.billingMonth}\nBase Rent: ₹${formatINR(b.baseRent)}\nElectricity: ₹${formatINR(b.electricity.charge)}\nPNG Gas: ₹${formatINR(b.pngGas.charge)}\nWater: ₹${formatINR(b.water.charge)}\nGrand Total: ₹${formatINR(b.grandTotalBilled)}\nPaid: ₹${formatINR(b.totalAmountPaid)}\nBalance: ${bal > 0 ? "Due ₹" + formatINR(bal) : "Paid"}\nUPI ID: ${b.upiId || "N/A"}`;
+          const a = document.createElement("a");
+          a.href = "https://wa.me/?text=" + encodeURIComponent(msg);
+          a.target = "_blank";
+          a.rel = "noopener noreferrer";
+          a.click();
+        });
+
+        // --- Profile Tab Events ---
+        $("prof-aadhaar").addEventListener("input", (e) => {
+          e.target.value = formatAadhaar(e.target.value);
+          updateAadhaarStatusIndicator();
+        });
+        document.querySelectorAll(".prof-pay-mode-btn").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            state.profPayMode = btn.getAttribute("data-pay-mode");
+            updateProfilePayModeButtons();
+          });
+        });
+
+        // Profile 3 Google Drive Document Uploads + Zoom
+        [
+          ["renterPhoto", "renterPhotoUrl", "Renter Photo"],
+          ["aadhaarFront", "aadhaarFrontUrl", "Aadhaar Card (Front Side)"],
+          ["aadhaarBack", "aadhaarBackUrl", "Aadhaar Card (Back Side)"],
+        ].forEach(([slot, field, label]) => {
+          $("doc-input-" + slot).addEventListener("change", async (e) => {
+            const file = e.target.files && e.target.files[0];
+            const flat = getActiveFlat();
+            if (!file || !flat) return;
+            $("doc-btn-label-" + slot).textContent = "Saving...";
+            try {
+              const res = await uploadImageToDrive(file, slot, flat.id, `${flat.flatName}_${slot}`);
+              state.profDocs[field] = res.url;
+              renderProfileDocsUI();
+              const updatedFlat = { ...flat, [field]: res.url };
+              await saveFlatUpdate(updatedFlat, null, res.synced ? `${label} uploaded to Google Drive.` : `${label} saved locally.`);
+            } finally {
+              $("doc-btn-label-" + slot).textContent = "Upload Photo";
+              e.target.value = "";
+            }
+          });
+          $("doc-zoom-" + slot).addEventListener("click", () => openZoomPhoto(label, state.profDocs[field]));
+        });
+
+        $("prof-save-renter-btn").addEventListener("click", async () => {
+          const flat = getActiveFlat();
+          if (!flat) return;
+          const updatedFlat = {
+            ...flat,
+            renterName: ($("prof-renter-name").value || "").trim(),
+            aadhaarNumber: ($("prof-aadhaar").value || "").trim(),
+            mobileNumber: ($("prof-mobile").value || "").trim(),
+            altMobileNumber: ($("prof-alt-mobile").value || "").trim(),
+            address: ($("prof-address").value || "").trim(),
+            rentPaymentMode: state.profPayMode,
+            totalFamilyMembers: Number($("prof-family-count").value) || 1,
+            familyMembers: [...state.profFamilyMembers],
+            renterStatus: $("prof-status").value,
+            joinDate: $("prof-join-date").value,
+            endDate: $("prof-end-date").value,
+            ...state.profDocs,
+          };
+          await saveFlatUpdate(updatedFlat, null, "Renter profile updated & synced to Google Sheets.");
+        });
+
+        $("prof-save-utility-btn").addEventListener("click", async () => {
+          const flat = getActiveFlat();
+          const prop = getActiveFlatProperty(flat);
+          if (!flat) return;
+          const updatedFlat = {
+            ...flat,
+            rentAmount: Number($("prof-rent-amount").value) || 0,
+            flatName: ($("prof-flat-name").value || flat.flatName).trim(),
+            pngNumber: ($("prof-png-num").value || "").trim(),
+            pngMeterNumber: ($("prof-png-meter").value || "").trim(),
+            pngFixedRate: Number($("prof-png-rate").value) || 0,
+            waterNumber: ($("prof-water-num").value || "").trim(),
+            waterMeterNumber: ($("prof-water-meter").value || "").trim(),
+            waterFixedRate: Number($("prof-water-rate").value) || 0,
+            electricityMeterNumber: ($("prof-elec-meter").value || "").trim(),
+            electricityFixedRate: Number($("prof-elec-rate").value) || 0,
+          };
+          const updatedProp = prop
+            ? {
+                ...prop,
+                address: ($("prof-prop-address").value || "").trim(),
+                upiId: ($("prof-prop-upi").value || "").trim(),
+                upiDisplayName: ($("prof-prop-upi-name").value || "").trim(),
+                ownerPhone: ($("prof-prop-phone").value || "").trim(),
+              }
+            : null;
+          await saveFlatUpdate(updatedFlat, updatedProp, "Rent, utility meters & UPI details saved.");
+        });
+
+        // BHK Steppers & Save
+        document.querySelectorAll("[data-bhk-dec]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const k = btn.getAttribute("data-bhk-dec");
+            state.profBhk[k] = Math.max(0, (state.profBhk[k] || 0) - 1);
+            renderBhkUI();
+          });
+        });
+        document.querySelectorAll("[data-bhk-inc]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const k = btn.getAttribute("data-bhk-inc");
+            state.profBhk[k] = (state.profBhk[k] || 0) + 1;
+            renderBhkUI();
+          });
+        });
+        $("prof-save-bhk-btn").addEventListener("click", async () => {
+          const flat = getActiveFlat();
+          if (!flat) return;
+          state.profBhk.flatLocation = ($("prof-flat-location").value || "").trim();
+          await saveFlatUpdate({ ...flat, bhk: { ...state.profBhk } }, null, "Flat location & BHK details saved.");
+        });
+
+        // Inventory Checklist Save
+        $("prof-save-checklist-btn").addEventListener("click", async () => {
+          const flat = getActiveFlat();
+          if (!flat) return;
+          const checklist = {
+            ceilingFans: Number($("chk-fans").value) || 0,
+            ledBulbsTubes: Number($("chk-bulbs").value) || 0,
+            geyserExhaust: Number($("chk-geyser").value) || 0,
+            doorKeysHanded: Number($("chk-keys").value) || 0,
+            subMeterSealStatus: $("chk-seal").value,
+            wallPaintAndTaps: $("chk-paint").value,
+            remarks: ($("chk-remarks").value || "").trim(),
+          };
+          await saveFlatUpdate({ ...flat, checklist }, null, "Inventory & appliance checklist saved.");
+        });
+
+        // Family Member Modal
+        $("prof-open-family-btn").addEventListener("click", () => { renderFamilyModalList(); openModal("modal-family-member"); });
+        $("fm-aadhaar").addEventListener("input", (e) => { e.target.value = formatAadhaar(e.target.value); });
+        $("fm-add-btn").addEventListener("click", () => {
+          const name = ($("fm-name").value || "").trim();
+          if (!name) return;
+          state.profFamilyMembers.push({
+            id: "fm_" + Date.now(),
+            name,
+            relation: ($("fm-relation").value || "").trim() || "Family",
+            age: ($("fm-age").value || "").trim(),
+            mobile: ($("fm-mobile").value || "").trim(),
+            aadhaar: ($("fm-aadhaar").value || "").trim(),
+          });
+          $("fm-name").value = ""; $("fm-relation").value = ""; $("fm-age").value = ""; $("fm-mobile").value = ""; $("fm-aadhaar").value = "";
+          $("prof-family-count").value = Math.max(Number($("prof-family-count").value) || 1, state.profFamilyMembers.length);
+          updateFamilySummary();
+          renderFamilyModalList();
+        });
+        $("fm-list").addEventListener("click", (e) => {
+          const btn = e.target.closest("[data-remove-fm]");
+          if (!btn) return;
+          state.profFamilyMembers = state.profFamilyMembers.filter((m) => m.id !== btn.getAttribute("data-remove-fm"));
+          updateFamilySummary();
+          renderFamilyModalList();
+        });
+
+        // Shift Flat Modal
+        $("prof-open-shift-btn").addEventListener("click", () => {
+          const flat = getActiveFlat();
+          if (!flat) return;
+          $("shift-modal-title").textContent = `Shift ${flat.renterName || "Tenant"} to Another Flat`;
+          const sel = $("shift-target-flat-select");
+          sel.innerHTML =
+            `<option value="">Select destination flat...</option>` +
+            state.workspace.flats
+              .filter((f) => f.id !== flat.id)
+              .map((f) => {
+                const p = state.workspace.properties.find((pr) => pr.id === f.propertyId);
+                return `<option value="${esc(f.id)}">${p ? esc(p.name) + " — " : ""}${esc(f.flatName)} (${esc(f.renterName || "Vacant")})</option>`;
+              })
+              .join("");
+          $("shift-confirm-btn").disabled = true;
+          openModal("modal-shift-flat");
+        });
+        $("shift-target-flat-select").addEventListener("change", (e) => {
+          $("shift-confirm-btn").disabled = !e.target.value;
+        });
+        $("shift-confirm-btn").addEventListener("click", async () => {
+          const source = getActiveFlat();
+          const targetId = $("shift-target-flat-select").value;
+          const target = state.workspace.flats.find((f) => f.id === targetId);
+          if (!source || !target) return;
+          const movedFields = {
+            renterName: source.renterName,
+            renterId: source.renterId,
+            uniqueId: source.uniqueId,
+            aadhaarNumber: source.aadhaarNumber,
+            mobileNumber: source.mobileNumber,
+            altMobileNumber: source.altMobileNumber,
+            address: source.address,
+            rentPaymentMode: source.rentPaymentMode,
+            totalFamilyMembers: source.totalFamilyMembers,
+            familyMembers: source.familyMembers || [],
+            renterStatus: "Active",
+            joinDate: source.joinDate,
+            endDate: "",
+            renterPhotoUrl: source.renterPhotoUrl,
+            aadhaarFrontUrl: source.aadhaarFrontUrl,
+            aadhaarBackUrl: source.aadhaarBackUrl,
+          };
+          state.workspace.flats = state.workspace.flats.map((f) => {
+            if (f.id === target.id) return { ...f, ...movedFields };
+            if (f.id === source.id) {
+              return {
+                ...f,
+                renterName: "", renterId: "", uniqueId: "", aadhaarNumber: "", mobileNumber: "", altMobileNumber: "",
+                address: "", totalFamilyMembers: 0, familyMembers: [], renterStatus: "Active", joinDate: "", endDate: "",
+                renterPhotoUrl: "", aadhaarFrontUrl: "", aadhaarBackUrl: "",
+              };
+            }
+            return f;
+          });
+          persistWorkspaceLocal();
+          closeModal("modal-shift-flat");
+          showToast(`Shifted ${source.renterName} to ${target.flatName}.`);
+          openFlatView(target.id, "profile");
+          await callAppsScript("shift_flat", { sourceFlatId: source.id, targetFlatId: target.id, syncSnapshot: buildSyncSnapshot() });
+        });
+
+        // --- Renter History Delegated Events ---
+        $("renter-history-search").addEventListener("input", renderRenterHistoryTab);
+        $("renter-history-list").addEventListener("click", (e) => {
+          const tog = e.target.closest("[data-rh-toggle]");
+          if (tog) {
+            const id = tog.getAttribute("data-rh-toggle");
+            state.renterHistoryExpandedId = state.renterHistoryExpandedId === id ? null : id;
+            renderRenterHistoryTab();
+            return;
+          }
+          const fvp = e.target.closest("[data-fvp-open]");
+          if (fvp) { openFullRenterProfileModal(fvp.getAttribute("data-fvp-open")); return; }
+          if (e.target.closest("[data-jump-edit-profile]")) { switchFlatTab("profile"); return; }
+          const rec = e.target.closest("[data-open-receipt]");
+          if (rec) {
+            const bill = state.workspace.bills.find((b) => b.id === rec.getAttribute("data-open-receipt"));
+            if (bill) openReceiptModal(bill);
+          }
+        });
+        $("fvp-body").addEventListener("click", (e) => {
+          const z = e.target.closest("[data-zoom-url]");
+          if (z) { openZoomPhoto(z.getAttribute("data-zoom-title"), z.getAttribute("data-zoom-url")); return; }
+          const rec = e.target.closest("[data-open-receipt]");
+          if (rec) {
+            const bill = state.workspace.bills.find((b) => b.id === rec.getAttribute("data-open-receipt"));
+            if (bill) openReceiptModal(bill);
+          }
+        });
+
+        // --- Graph Tab Events ---
+        document.querySelectorAll(".graph-mode-btn").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            state.graphMode = btn.getAttribute("data-graph-mode");
+            renderGraphTab();
+          });
+        });
+        $("flat-graph-svg").addEventListener("click", (e) => {
+          const g = e.target.closest("[data-graph-bill]");
+          if (!g) return;
+          state.graphSelectedBillId = g.getAttribute("data-graph-bill");
+          renderGraphTab();
+        });
+
+        // --- Messages, Expenses, Notifications Form Events ---
+        $("messages-mark-read-btn").addEventListener("click", () => {
+          state.workspace.messages = state.workspace.messages.map((m) => ({ ...m, read: true }));
+          persistWorkspaceLocal();
+          renderHeaderStats();
+          showToast("All messages marked as read.");
+        });
+        $("messages-form").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const flatId = $("messages-flat-select").value;
+          const text = ($("messages-reply-input").value || "").trim();
+          const flat = state.workspace.flats.find((f) => f.id === flatId);
+          if (!flat || !text) return;
+          const msg = {
+            id: "msg_" + Date.now(),
+            propertyId: flat.propertyId,
+            flatId: flat.id,
+            flatLabel: flat.flatName,
+            renterName: flat.renterName || "Tenant",
+            sender: "admin",
+            text,
+            timestamp: new Date().toLocaleString("en-IN"),
+            read: true,
+          };
+          state.workspace.messages.push(msg);
+          $("messages-reply-input").value = "";
+          persistWorkspaceLocal();
+          renderMessagesModal();
+          await callAppsScript("send_message", { message: msg, syncSnapshot: buildSyncSnapshot() });
+        });
+
+        $("expenses-form").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const title = ($("exp-title-input").value || "").trim();
+          const amount = Number($("exp-amount-input").value);
+          if (!title || !amount || amount <= 0) return;
+          const prop = state.workspace.properties.find((p) => p.id === $("exp-prop-select").value) || state.workspace.properties[0];
+          const exp = {
+            id: "exp_" + Date.now(),
+            propertyId: prop ? prop.id : "",
+            propertyName: prop ? prop.name : "General",
+            category: $("exp-category-select").value,
+            title,
+            amount,
+            date: $("exp-date-input").value || todayISO(),
+            mode: $("exp-mode-select").value,
+            notes: "",
+          };
+          state.workspace.expenses.unshift(exp);
+          $("exp-title-input").value = "";
+          $("exp-amount-input").value = "";
+          persistWorkspaceLocal();
+          renderExpensesModal();
+          renderHeaderStats();
+          showToast("Expense logged & P&L updated.");
+          await callAppsScript("add_expense", { expense: exp, syncSnapshot: buildSyncSnapshot() });
+        });
+        $("expenses-list").addEventListener("click", async (e) => {
+          const btn = e.target.closest("[data-del-expense]");
+          if (!btn) return;
+          const id = btn.getAttribute("data-del-expense");
+          state.workspace.expenses = state.workspace.expenses.filter((x) => x.id !== id);
+          persistWorkspaceLocal();
+          renderExpensesModal();
+          renderHeaderStats();
+          await callAppsScript("delete_expense", { expenseId: id });
+        });
+
+        $("notifications-mark-read-btn").addEventListener("click", () => {
+          state.notifications = state.notifications.map((n) => ({ ...n, read: true }));
+          renderNotificationsModal();
+          renderHeaderStats();
+        });
+
+        // --- Add Property Form ---
+        $("add-property-form").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const cleanName = ($("add-prop-name").value || "").trim().replace(/\s+/g, " ");
+          if (!cleanName) return;
+          if (hasDuplicatePropertyName(cleanName, null)) {
+            $("add-property-error-text").textContent = DUPLICATE_PROPERTY_ERROR;
+            $("add-property-error").classList.remove("hidden");
+            $("add-property-error").classList.add("flex");
+            return;
+          }
+          const prop = {
+            id: "prop_" + Date.now(),
+            name: cleanName,
+            address: ($("add-prop-address").value || "").trim(),
+            upiId: ($("add-prop-upi").value || "").trim(),
+            upiDisplayName: ($("add-prop-upi-name").value || "").trim() || cleanName,
+            ownerPhone: ($("add-prop-phone").value || "").trim(),
+            createdAt: todayISO(),
+          };
+          state.workspace.properties.push(prop);
+          state.selectedPropertyId = prop.id;
+          persistWorkspaceLocal();
+          $("add-prop-name").value = ""; $("add-prop-address").value = ""; $("add-prop-upi").value = ""; $("add-prop-upi-name").value = "";
+          closeModal("modal-add-property");
+          renderDashboard();
+          showToast(`Property "${prop.name}" saved to Google Sheets.`);
+          await callAppsScript("add_property", { property: prop, syncSnapshot: buildSyncSnapshot() });
+        });
+
+        // --- Add Flat Form ---
+        $("add-flat-form").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const propId = $("add-flat-prop-select").value;
+          const cleanName = ($("add-flat-name").value || "").trim();
+          if (!propId || !cleanName) return;
+          const newFlat = {
+            id: "flat_" + Date.now(),
+            propertyId: propId,
+            flatName: cleanName,
+            rentAmount: 0,
+            renterName: "",
+            renterId: "",
+            uniqueId: "",
+            aadhaarNumber: "",
+            mobileNumber: "",
+            altMobileNumber: "",
+            address: "",
+            rentPaymentMode: "Advance",
+            totalFamilyMembers: 0,
+            familyMembers: [],
+            renterStatus: "Active",
+            joinDate: "",
+            endDate: "",
+            renterPhotoUrl: "",
+            aadhaarFrontUrl: "",
+            aadhaarBackUrl: "",
+            pngNumber: "",
+            pngMeterNumber: "",
+            pngFixedRate: 0,
+            waterNumber: "",
+            waterMeterNumber: "",
+            waterFixedRate: 0,
+            electricityMeterNumber: "",
+            electricityFixedRate: 0,
+            bhk: { flatLocation: "", rooms: 0, kitchen: 0, bathroom: 0, hall: 0 },
+            checklist: {
+              ceilingFans: 0, ledBulbsTubes: 0, geyserExhaust: 0, doorKeysHanded: 0,
+              subMeterSealStatus: "Not Applicable", wallPaintAndTaps: "Fresh / Good Condition", remarks: "",
+            },
+            lastElectricityReading: 0,
+            lastPngReading: 0,
+            lastWaterReading: 0,
+            lastReadingMonth: "",
+          };
+          state.workspace.flats.push(newFlat);
+          state.selectedPropertyId = propId;
+          persistWorkspaceLocal();
+          closeModal("modal-add-flat");
+          renderDashboard();
+          showToast(`Flat "${cleanName}" saved to Google Sheets.`);
+          const prop = state.workspace.properties.find((p) => p.id === propId);
+          await callAppsScript("add_flat", { flat: newFlat, propertyName: prop ? prop.name : "", syncSnapshot: buildSyncSnapshot() });
+        });
+
+        // --- Add Renter Form + Real-Time Unique ID Check ---
+        $("renter-unique-id").addEventListener("input", triggerRealTimeUniqueIdCheck);
+        $("add-renter-aadhaar").addEventListener("input", (e) => { e.target.value = formatAadhaar(e.target.value); });
+        $("add-renter-form").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const flatId = $("add-renter-flat-select").value;
+          const rName = ($("add-renter-name").value || "").trim();
+          const uid = normalizeUniqueId($("renter-unique-id").value);
+          if (!flatId || !rName || !uid || state.uniqueIdStatus !== "available" || state.submittingRenter) return;
+
+          state.submittingRenter = true;
+          $("add-renter-submit-btn").disabled = true;
+          $("add-renter-submit-btn").textContent = "Saving to Google Sheets...";
+
+          try {
+            const flat = state.workspace.flats.find((f) => f.id === flatId);
+            if (!flat) return;
+            const prop = state.workspace.properties.find((p) => p.id === flat.propertyId);
+            const updatedFlat = {
+              ...flat,
+              renterName: rName,
+              mobileNumber: ($("add-renter-mobile").value || "").trim(),
+              aadhaarNumber: ($("add-renter-aadhaar").value || "").trim(),
+              address: ($("add-renter-address").value || "").trim(),
+              joinDate: $("add-renter-join-date").value || todayISO(),
+              endDate: "",
+              rentPaymentMode: $("add-renter-pay-mode").value,
+              renterStatus: "Active",
+              renterId: uid,
+              uniqueId: uid,
+            };
+
+            const res = await callAppsScript("add_renter", {
+              flat: updatedFlat,
+              uniqueId: uid,
+              propertyName: prop ? prop.name : "",
+              syncSnapshot: buildSyncSnapshot(),
+            });
+
+            if (!res.ok) {
+              updateUniqueIdUI("taken", res.error || UNIQUE_ID_TAKEN_MESSAGE);
+              return;
+            }
+
+            state.workspace.flats = state.workspace.flats.map((f) => (f.id === flat.id ? updatedFlat : f));
+            if (!state.workspace.usedUniqueIds.includes(uid)) state.workspace.usedUniqueIds.push(uid);
+            syncRenterHistoryLocal(updatedFlat);
+            persistWorkspaceLocal();
+            rebuildNotifications();
+            closeModal("modal-add-renter");
+            renderDashboard();
+            showToast(`Renter "${rName}" (Unique ID: ${uid}) permanently saved.`);
+          } finally {
+            state.submittingRenter = false;
+            $("add-renter-submit-btn").textContent = "Save Renter to Flat";
+          }
+        });
+
+        // --- Edit Property Form ---
+        $("edit-prop-select").addEventListener("change", (e) => {
+          $("edit-property-error").classList.add("hidden");
+          fillEditPropertyFields(e.target.value);
+        });
+        $("edit-property-form").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const propId = $("edit-prop-select").value;
+          const existing = state.workspace.properties.find((p) => p.id === propId);
+          const cleanName = ($("edit-prop-name").value || "").trim().replace(/\s+/g, " ");
+          if (!existing || !cleanName) return;
+          if (hasDuplicatePropertyName(cleanName, existing.id)) {
+            $("edit-property-error-text").textContent = DUPLICATE_PROPERTY_ERROR;
+            $("edit-property-error").classList.remove("hidden");
+            $("edit-property-error").classList.add("flex");
+            return;
+          }
+          const updated = {
+            ...existing,
+            name: cleanName,
+            address: ($("edit-prop-address").value || "").trim(),
+            upiId: ($("edit-prop-upi").value || "").trim(),
+            upiDisplayName: ($("edit-prop-upi-name").value || "").trim() || cleanName,
+            ownerPhone: ($("edit-prop-phone").value || "").trim(),
+          };
+          state.workspace.properties = state.workspace.properties.map((p) => (p.id === updated.id ? updated : p));
+          persistWorkspaceLocal();
+          closeModal("modal-edit-property");
+          renderDashboard();
+          showToast(`Property "${updated.name}" updated in Google Sheets.`);
+          await callAppsScript("edit_property", { property: updated, syncSnapshot: buildSyncSnapshot() });
+        });
+
+        // --- Executive Admin Profile Modal Panels & Theme ---
+        document.querySelectorAll("[data-profile-panel-btn]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const target = btn.getAttribute("data-profile-panel-btn");
+            const panel = $("profile-panel-" + target);
+            const wasOpen = panel && !panel.classList.contains("hidden");
+            closeAllProfilePanels();
+            if (!wasOpen && panel) {
+              panel.classList.remove("hidden");
+              btn.classList.add("kh-profile-action-active", "border-[#007BFF]", "bg-[#007BFF]/15", "text-sky-200");
+              if (target === "name" && state.session) $("profile-edit-name-input").value = state.session.name || "";
+              if (target === "username" && state.session) $("profile-edit-username-input").value = state.session.username || "";
+              if (target === "password") { $("profile-edit-pass-input").value = ""; $("profile-edit-pass-confirm").value = ""; }
+            }
+          });
+        });
+        document.querySelectorAll("[data-close-profile-panel]").forEach((btn) => btn.addEventListener("click", closeAllProfilePanels));
+
+        $("profile-panel-name").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const val = ($("profile-edit-name-input").value || "").trim();
+          if (!val) { $("profile-err-name").textContent = "Please enter a valid name."; $("profile-err-name").classList.remove("hidden"); return; }
+          $("profile-err-name").classList.add("hidden");
+          state.session.name = val;
+          saveLocal(STORAGE_KEYS.SESSION, state.session);
+          await updateFirebaseUser(state.session.userDocId, { name: val });
+          renderAdminProfileModal();
+          renderHeaderStats();
+          closeAllProfilePanels();
+          showToast("Admin name updated.");
+        });
+
+        $("profile-panel-username").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const val = ($("profile-edit-username-input").value || "").trim().toLowerCase();
+          if (!val || /\s/.test(val)) { $("profile-err-username").textContent = "Username cannot be empty or contain spaces."; $("profile-err-username").classList.remove("hidden"); return; }
+          $("profile-err-username").classList.add("hidden");
+          state.session.username = val;
+          saveLocal(STORAGE_KEYS.SESSION, state.session);
+          await updateFirebaseUser(state.session.userDocId, { username: val });
+          renderAdminProfileModal();
+          closeAllProfilePanels();
+          showToast("Admin username updated.");
+        });
+
+        $("profile-toggle-pass-btn").addEventListener("click", () => {
+          const p1 = $("profile-edit-pass-input");
+          const p2 = $("profile-edit-pass-confirm");
+          const nextType = p1.type === "password" ? "text" : "password";
+          p1.type = nextType; p2.type = nextType;
+        });
+
+        $("profile-panel-password").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const p1 = $("profile-edit-pass-input").value;
+          const p2 = $("profile-edit-pass-confirm").value;
+          if (p1.length < 4) { $("profile-err-password").textContent = "Password must be at least 4 characters."; $("profile-err-password").classList.remove("hidden"); return; }
+          if (p1 !== p2) { $("profile-err-password").textContent = "Passwords do not match."; $("profile-err-password").classList.remove("hidden"); return; }
+          $("profile-err-password").classList.add("hidden");
+          await updateFirebaseUser(state.session.userDocId, { password: p1 });
+          closeAllProfilePanels();
+          showToast("Password updated in Firebase.");
+        });
+
+        document.querySelectorAll("[data-theme-opt]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            saveUserTheme(btn.getAttribute("data-theme-opt"));
+            showToast("Appearance mode saved to your profile.");
+          });
+        });
+
+        $("profile-logout-btn").addEventListener("click", () => performLogout(false));
+        $("session-conflict-logout-btn").addEventListener("click", () => performLogout(true));
+
+        // --- 6-Tab Settings Modal Events ---
+        document.querySelectorAll(".settings-tab-btn").forEach((btn) => {
+          btn.addEventListener("click", () => switchSettingsTab(btn.getAttribute("data-settings-tab")));
+        });
+
+        // Settings Tab 1: Create User ID
+        $("settings-create-user-form").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const name = ($("cu-fullname").value || "").trim();
+          const username = ($("cu-username").value || "").trim().toLowerCase();
+          const password = $("cu-password").value || "";
+          const errBox = $("cu-error-box");
+          if (!name || !username || password.length < 4) {
+            errBox.textContent = "Full Name, Username, and Password (min 4 chars) are required.";
+            errBox.classList.remove("hidden");
+            return;
+          }
+          if (state.users.some((u) => u.username === username)) {
+            errBox.textContent = "This username already exists in Firebase.";
+            errBox.classList.remove("hidden");
+            return;
+          }
+          errBox.classList.add("hidden");
+          const role = $("cu-role").value;
+          const created = await createFirebaseUser({
+            userId: (role === "admin" ? "ADM-" : "USR-") + Math.floor(1000 + Math.random() * 9000),
+            name,
+            username,
+            password,
+            role,
+            email: $("cu-email").value,
+            mobile: $("cu-mobile").value,
+            aadhaar: $("cu-aadhaar").value,
+            renterId: "",
+            assignedProperty: $("cu-prop-scope").value,
+            assignedFlat: $("cu-flat-scope").value,
+          });
+          state.users.unshift(created);
+          saveLocal(STORAGE_KEYS.LOCAL_USERS, state.users);
+          e.target.reset();
+          showToast(`User @${created.username} created in Firebase.`);
+        });
+
+        // Settings Tab 2: Register User
+        $("reg-user-search").addEventListener("input", renderSettingsRegisterUsers);
+        document.querySelectorAll(".reg-role-btn").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            state.settingsRoleFilter = btn.getAttribute("data-role-filter");
+            renderSettingsRegisterUsers();
+          });
+        });
+        $("reg-users-grid").addEventListener("click", async (e) => {
+          const editBtn = e.target.closest("[data-user-edit]");
+          if (editBtn) {
+            const u = state.users.find((x) => x.id === editBtn.getAttribute("data-user-edit"));
+            if (!u) return;
+            $("reg-edit-user-id").value = u.id;
+            $("reg-edit-user-title").textContent = `Edit User ID: ${u.name} (@${u.username})`;
+            $("reg-edit-user-name").value = u.name;
+            $("reg-edit-user-pass").value = u.password;
+            $("reg-edit-user-role").value = u.role;
+            $("reg-edit-user-drawer").classList.remove("hidden");
+            return;
+          }
+          const blockBtn = e.target.closest("[data-user-block]");
+          if (blockBtn) {
+            const u = state.users.find((x) => x.id === blockBtn.getAttribute("data-user-block"));
+            if (!u) return;
+            await updateFirebaseUser(u.id, { isBlocked: !u.isBlocked });
+            renderSettingsRegisterUsers();
+            showToast(u.isBlocked ? `Unblocked @${u.username}.` : `Blocked @${u.username}.`);
+            return;
+          }
+          const delBtn = e.target.closest("[data-user-delete]");
+          if (delBtn) {
+            const id = delBtn.getAttribute("data-user-delete");
+            await deleteFirebaseUser(id);
+            renderSettingsRegisterUsers();
+            showToast("User deleted from Firebase.");
+          }
+        });
+        $("reg-edit-user-close").addEventListener("click", () => $("reg-edit-user-drawer").classList.add("hidden"));
+        $("reg-edit-user-save").addEventListener("click", async () => {
+          const id = $("reg-edit-user-id").value;
+          await updateFirebaseUser(id, {
+            name: $("reg-edit-user-name").value.trim(),
+            password: $("reg-edit-user-pass").value,
+            role: $("reg-edit-user-role").value,
+          });
+          $("reg-edit-user-drawer").classList.add("hidden");
+          renderSettingsRegisterUsers();
+          showToast("User record updated in Firebase.");
+        });
+
+        // Settings Tab 3: Background Photo
+        $("settings-bg-file-input").addEventListener("change", async (e) => {
+          const file = e.target.files && e.target.files[0];
+          if (!file) return;
+          state.draftBgUrl = await readFileAsDataUrl(file);
+          state.draftBgName = file.name;
+          $("settings-bg-preview").src = state.draftBgUrl;
+          $("settings-bg-filename").textContent = state.draftBgName;
+          e.target.value = "";
+        });
+        $("settings-bg-reset-btn").addEventListener("click", async () => {
+          state.draftBgUrl = DEFAULT_LUXURY_BG_URL;
+          state.draftBgName = "luxury_modern_house_hd.jpg";
+          await saveFirebaseBackground({
+            imageUrl: DEFAULT_LUXURY_BG_URL,
+            fileName: "luxury_modern_house_hd.jpg",
+            locked: true,
+            updatedAtMs: Date.now(),
+            updatedBy: state.session ? state.session.name : "Admin",
+          });
+          renderSettingsBackgroundTab();
+          showToast("Restored default HD luxury background.");
+        });
+        $("settings-bg-save-btn").addEventListener("click", async () => {
+          await saveFirebaseBackground({
+            imageUrl: state.draftBgUrl,
+            fileName: state.draftBgName,
+            locked: true,
+            updatedAtMs: Date.now(),
+            updatedBy: state.session ? state.session.name : "Admin",
+          });
+          showToast("HD Home Background saved to Firebase & applied.");
+        });
+
+        // Settings Tab 5: Edit Everything (Bills)
+        $("settings-bill-search").addEventListener("input", renderSettingsEditBillsTab);
+        $("settings-bills-list").addEventListener("click", async (e) => {
+          const editBtn = e.target.closest("[data-settings-edit-bill]");
+          if (editBtn) {
+            const bill = state.workspace.bills.find((b) => b.id === editBtn.getAttribute("data-settings-edit-bill"));
+            if (!bill) return;
+            state.editingBill = bill;
+            closeModal("modal-settings");
+            openFlatView(bill.flatId, "calculation");
+            return;
+          }
+          const delBtn = e.target.closest("[data-settings-del-bill]");
+          if (delBtn) {
+            const id = delBtn.getAttribute("data-settings-del-bill");
+            state.workspace.bills = state.workspace.bills.filter((b) => b.id !== id);
+            persistWorkspaceLocal();
+            rebuildNotifications();
+            renderSettingsEditBillsTab();
+            showToast("Billing record deleted from Google Sheets.");
+            await callAppsScript("delete_bill", { billId: id });
+          }
+        });
+
+        // Settings Tab 6: Delete Center (Property, Flat, Reset Sheet)
+        $("del-prop-select").addEventListener("change", (e) => {
+          $("del-prop-trigger-btn").disabled = !e.target.value;
+          $("del-prop-trigger-btn").classList.remove("hidden");
+          $("del-prop-confirm-wrap").classList.add("hidden");
+        });
+        $("del-prop-trigger-btn").addEventListener("click", () => {
+          $("del-prop-trigger-btn").classList.add("hidden");
+          $("del-prop-confirm-wrap").classList.remove("hidden");
+          $("del-prop-confirm-wrap").classList.add("flex");
+        });
+        $("del-prop-cancel-btn").addEventListener("click", () => {
+          $("del-prop-trigger-btn").classList.remove("hidden");
+          $("del-prop-confirm-wrap").classList.add("hidden");
+        });
+        $("del-prop-confirm-btn").addEventListener("click", async () => {
+          const propId = $("del-prop-select").value;
+          if (!propId) return;
+          state.workspace.properties = state.workspace.properties.filter((p) => p.id !== propId);
+          state.workspace.flats = state.workspace.flats.filter((f) => f.propertyId !== propId);
+          state.workspace.bills = state.workspace.bills.filter((b) => b.propertyId !== propId);
+          persistWorkspaceLocal();
+          rebuildNotifications();
+          renderSettingsDeleteCenterTab();
+          showDashboardView();
+          showToast("Property and its flats permanently deleted.");
+          await callAppsScript("delete_property", { propertyId: propId });
+        });
+
+        $("del-flat-select").addEventListener("change", (e) => {
+          $("del-flat-trigger-btn").disabled = !e.target.value;
+          $("del-flat-trigger-btn").classList.remove("hidden");
+          $("del-flat-confirm-wrap").classList.add("hidden");
+        });
+        $("del-flat-trigger-btn").addEventListener("click", () => {
+          $("del-flat-trigger-btn").classList.add("hidden");
+          $("del-flat-confirm-wrap").classList.remove("hidden");
+          $("del-flat-confirm-wrap").classList.add("flex");
+        });
+        $("del-flat-cancel-btn").addEventListener("click", () => {
+          $("del-flat-trigger-btn").classList.remove("hidden");
+          $("del-flat-confirm-wrap").classList.add("hidden");
+        });
+        $("del-flat-confirm-btn").addEventListener("click", async () => {
+          const flatId = $("del-flat-select").value;
+          if (!flatId) return;
+          state.workspace.flats = state.workspace.flats.filter((f) => f.id !== flatId);
+          state.workspace.bills = state.workspace.bills.filter((b) => b.flatId !== flatId);
+          persistWorkspaceLocal();
+          rebuildNotifications();
+          renderSettingsDeleteCenterTab();
+          showDashboardView();
+          showToast("Flat unit permanently deleted.");
+          await callAppsScript("delete_flat", { flatId });
+        });
+
+        $("del-reset-sheet-trigger-btn").addEventListener("click", () => {
+          $("del-reset-sheet-trigger-btn").classList.add("hidden");
+          $("del-reset-sheet-confirm-wrap").classList.remove("hidden");
+          $("del-reset-sheet-confirm-wrap").classList.add("flex");
+        });
+        $("del-reset-sheet-cancel-btn").addEventListener("click", () => {
+          $("del-reset-sheet-trigger-btn").classList.remove("hidden");
+          $("del-reset-sheet-confirm-wrap").classList.add("hidden");
+        });
+        $("del-reset-sheet-confirm-btn").addEventListener("click", async () => {
+          const btn = $("del-reset-sheet-confirm-btn");
+          btn.disabled = true;
+          btn.textContent = "Resetting Sheet...";
+          try {
+            const res = await callAppsScript("reset_sheet");
+            state.workspace = { properties: [], flats: [], bills: [], renterHistory: [], usedUniqueIds: [], expenses: [], messages: [] };
+            state.selectedPropertyId = null;
+            persistWorkspaceLocal();
+            rebuildNotifications();
+            renderSettingsDeleteCenterTab();
+            showDashboardView();
+            showToast(res.ok ? "Google Sheet cleared & all clean tables auto-created." : (res.error || "Sheet reset error."), !res.ok);
+          } finally {
+            btn.disabled = false;
+            btn.textContent = "Confirm Clear & Create Empty Tables";
+            $("del-reset-sheet-trigger-btn").classList.remove("hidden");
+            $("del-reset-sheet-confirm-wrap").classList.add("hidden");
+          }
+        });
+
+        // System color-scheme live listener
+        if (window.matchMedia) {
+          window.matchMedia("(prefers-color-scheme: light)").addEventListener("change", () => {
+            if (state.themePref === "system") applyTheme("system");
+          });
+        }
+      }
+
+      /* ======================================================================
+         18. BOOTSTRAP
+         ====================================================================== */
+      async function boot() {
+        initFirebase();
+        bindAllEvents();
+        refreshIcons();
+
+        const bg = await fetchFirebaseBackground();
+        state.background = bg;
+        applyBackground(bg.imageUrl);
+
+        const savedSession = loadLocal(STORAGE_KEYS.SESSION, null);
+        if (savedSession && savedSession.username && savedSession.sessionId) {
+          await enterAuthenticatedShell(savedSession);
+        }
+      }
+
+      if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", boot);
+      } else {
+        boot();
+      }
+    })();
+  </script>
 </body>
 </html>
